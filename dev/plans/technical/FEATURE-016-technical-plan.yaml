@@ -502,7 +502,7 @@ technical_plan:
     - id: "3.4"
       title: "The platform budget"
       description: "infra/silver/budget.tf and its two variables as the conventions say."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 1.0
       depends_on: ["3.3"]

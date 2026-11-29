@@ -184,5 +184,59 @@ class TestTaskTags(unittest.TestCase):
         self.assertRegex(policy, self.TAG_ON_CREATE)
 
 
+class TestBudget(unittest.TestCase):
+    """One tag-filtered budget covers both repositories; its amount and tags stay untracked."""
+
+    def test_one_monthly_cost_budget_filtered_by_the_tag_variable(self) -> None:
+        budget = block("budget.tf", 'resource "aws_budgets_budget" "platform"')
+
+        self.assertEqual('"${local.name}-platform"', setting(budget, "name"))
+        self.assertEqual('"COST"', setting(budget, "budget_type"))
+        self.assertEqual('"MONTHLY"', setting(budget, "time_unit"))
+        self.assertEqual('"USD"', setting(budget, "limit_unit"))
+        self.assertEqual("tostring(var.monthly_budget_usd)", setting(budget, "limit_amount"))
+        self.assertRegex(budget, r'cost_filter\s*\{\s*name\s*=\s*"TagKeyValue"')
+        self.assertIn(
+            'values = [for key, value in var.budget_tag_filters : format("user:%s$%s", key, value)]',
+            budget,
+        )
+
+    def test_it_mails_at_80_percent_actual_and_100_percent_forecast(self) -> None:
+        budget = block("budget.tf", 'resource "aws_budgets_budget" "platform"')
+        notifications = re.findall(r"notification \{(.*?)\n  \}", budget, re.DOTALL)
+
+        found = {(setting(n, "notification_type"), setting(n, "threshold")) for n in notifications}
+        self.assertEqual({('"ACTUAL"', "80"), ('"FORECASTED"', "100")}, found)
+        for notification in notifications:
+            self.assertEqual('"PERCENTAGE"', setting(notification, "threshold_type"))
+            self.assertEqual('"GREATER_THAN"', setting(notification, "comparison_operator"))
+            self.assertEqual(
+                "[var.alert_email]", setting(notification, "subscriber_email_addresses")
+            )
+
+    def test_each_filter_tag_is_activated_for_cost_allocation(self) -> None:
+        tag = block("budget.tf", 'resource "aws_ce_cost_allocation_tag" "budget"')
+
+        self.assertEqual("var.budget_tag_filters", setting(tag, "for_each"))
+        self.assertEqual("each.key", setting(tag, "tag_key"))
+        self.assertEqual('"Active"', setting(tag, "status"))
+
+    def test_the_amount_and_the_tags_have_no_default_and_are_validated(self) -> None:
+        for name in ("monthly_budget_usd", "budget_tag_filters"):
+            with self.subTest(name=name):
+                variable = block("variables.tf", f'variable "{name}"')
+
+                self.assertNotRegex(variable, r"(?m)^\s*default\s*=")
+                self.assertIn("validation {", variable)
+        self.assertRegex(
+            block("variables.tf", 'variable "monthly_budget_usd"'),
+            r"condition\s*=\s*var\.monthly_budget_usd\s*>\s*0",
+        )
+        self.assertRegex(
+            block("variables.tf", 'variable "budget_tag_filters"'),
+            r"condition\s*=\s*length\(var\.budget_tag_filters\)\s*>\s*0",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
