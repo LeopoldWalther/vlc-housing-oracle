@@ -326,7 +326,7 @@ technical_plan:
     - id: "2.3"
       title: "Truthful texts"
       description: "The dead-letter alarm's description names its three causes; the mail legend's Silver line names 124."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.5
       depends_on: ["2.2"]

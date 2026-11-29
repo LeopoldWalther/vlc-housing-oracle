@@ -92,7 +92,7 @@ resource "aws_cloudwatch_event_target" "task_failed" {
       "Exit code: <exit_code>",
       "Reason: <reason>",
       "",
-      "Exit codes of the Silver task: 1 = failed (the log holds the traceback), retried by its queue; 3 = refused: landing, a table schema, the census sections or a stored answer was refused, or the tables need a backfill (the log names it), not retried, so each start that meets the same defect mails once.",
+      "Exit codes of the Silver task: 1 = failed (the log holds the traceback), retried by its queue; 3 = refused: landing, a table schema, the census sections or a stored answer was refused, or the tables need a backfill (the log names it), not retried, so each start that meets the same defect mails once; 124 = ended at its run-time limit (the log holds every thread's stack), retried by its queue.",
       "Exit codes of the labeller: 1 = a stored answer, the model of the label version or the API key was refused, or a collected batch had no succeeded request (the API credit is used up, the key is revoked or the model is refused).",
       "Exit codes of both: 137 = out of memory; 139 = the process crashed; none = the container never started.",
       "Log: CloudWatch log group ${aws_cloudwatch_log_group.silver.name}, stream silver/silver/ or labeller/labeller/ plus the last part of the task ARN.",
@@ -103,7 +103,7 @@ resource "aws_cloudwatch_event_target" "task_failed" {
 
 resource "aws_cloudwatch_metric_alarm" "dead_letter" {
   alarm_name          = "${local.name}-dead-letter"
-  alarm_description   = "Three Silver starts in a row failed. Read the task log, fix, purge the dead-letter queue; never redrive it."
+  alarm_description   = "A queued Silver run was given up: three starts in a row failed, a run was ended at its run-time limit (exit code 124) on its last delivery, or a manual backfill adopted while the event source mapping was enabled outlived the consumer's window. Read the task log, fix, purge the dead-letter queue; never redrive it."
   namespace           = "AWS/SQS"
   metric_name         = "ApproximateNumberOfMessagesVisible"
   dimensions          = { QueueName = aws_sqs_queue.dead_letter.name }

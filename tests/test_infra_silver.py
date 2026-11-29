@@ -100,5 +100,24 @@ class TestRunTimeLimit(unittest.TestCase):
         self.assertLessEqual(limit + 300, receives * (timeout - margin_ms // 1000))
 
 
+class TestTexts(unittest.TestCase):
+    def test_the_dead_letter_alarm_names_its_three_causes(self) -> None:
+        alarm = block("alerts.tf", 'resource "aws_cloudwatch_metric_alarm" "dead_letter"')
+        description = setting(alarm, "alarm_description")
+
+        if "run-time limit" not in description:
+            raise AssertionError("'run-time limit' not found in the dead_letter block")
+        self.assertIn("three", description.lower())
+        self.assertIn("backfill", description)
+
+    def test_the_failure_mail_names_exit_code_124_for_silver_only(self) -> None:
+        mail = block("alerts.tf", 'resource "aws_cloudwatch_event_target" "task_failed"')
+        silver = re.search(r'"Exit codes of the Silver task: (.*)",', mail).group(1)
+        labeller = re.search(r'"Exit codes of the labeller: (.*)",', mail).group(1)
+
+        self.assertIn("124 = ended at its run-time limit", silver)
+        self.assertNotIn("124", labeller)
+
+
 if __name__ == "__main__":
     unittest.main()
