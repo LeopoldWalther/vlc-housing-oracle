@@ -102,7 +102,7 @@ technical_plan:
     - id: "1.1"
       title: "The line and the memory unit"
       description: "src/silver/telemetry.py with peak_rss_mib and run_line as the conventions say."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.75
       depends_on: []
