@@ -1,6 +1,6 @@
 # FEATURE-016 — Alarms for silence, a run-time limit and run telemetry
 
-**Status:** 🔵 Planned · **Effort:** M (~10h) · **Priority:** High
+**Status:** 🟡 In progress · **Effort:** M (~10h) · **Priority:** High
 **Branch root:** `feature/silence-alarms` · **Created:** 2026-11-22 · **Updated:** 2026-11-23
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-016.md`).
