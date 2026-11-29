@@ -119,5 +119,24 @@ class TestTexts(unittest.TestCase):
         self.assertNotIn("124", labeller)
 
 
+class TestHeartbeat(unittest.TestCase):
+    def test_the_pending_runs_alarm_mails_when_silver_falls_silent_for_two_days(self) -> None:
+        alarm = block("alerts.tf", 'resource "aws_cloudwatch_metric_alarm" "pending_runs"')
+
+        self.assertEqual("86400", setting(alarm, "period"))
+        self.assertEqual("2", setting(alarm, "evaluation_periods"))
+        self.assertEqual("2", setting(alarm, "datapoints_to_alarm"))
+        self.assertEqual('"breaching"', setting(alarm, "treat_missing_data"))
+        self.assertEqual('"Minimum"', setting(alarm, "statistic"))
+        self.assertEqual("0", setting(alarm, "threshold"))
+
+    def test_its_description_names_both_readings(self) -> None:
+        alarm = block("alerts.tf", 'resource "aws_cloudwatch_metric_alarm" "pending_runs"')
+        description = setting(alarm, "alarm_description")
+
+        self.assertIn("not starting", description)
+        self.assertIn("failing or being refused", description)
+
+
 if __name__ == "__main__":
     unittest.main()
