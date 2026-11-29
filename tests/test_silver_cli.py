@@ -660,7 +660,8 @@ class TestRunTimeLimit(unittest.TestCase):
 
         self.assertEqual(124, completed.returncode)
         self.assertIn("run-time limit of 1 s reached", completed.stderr)
-        self.assertIn("time.sleep(60)", completed.stderr)
+        # The main thread's stack: the -c script's only line, where it sleeps.
+        self.assertIn('File "<string>", line 1, in <module>', completed.stderr)
 
 
 if __name__ == "__main__":
