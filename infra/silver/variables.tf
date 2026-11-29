@@ -8,6 +8,17 @@ variable "lake_bucket" {
   }
 }
 
+variable "run_time_limit_seconds" {
+  description = "A queued Silver run is ended after this many seconds (exit code 124). With five minutes to start and stop the task it must fit the consumer's window: maxReceiveCount x (Lambda timeout - its margin), 3 x 840 s today. The manual backfill runs without a limit."
+  type        = number
+  default     = 1800
+
+  validation {
+    condition     = var.run_time_limit_seconds > 0
+    error_message = "run_time_limit_seconds must be a positive number of seconds."
+  }
+}
+
 variable "region" {
   description = "AWS region of the lake bucket; the catalog lives beside it."
   type        = string
