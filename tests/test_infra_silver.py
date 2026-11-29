@@ -157,5 +157,32 @@ class TestQueueAge(unittest.TestCase):
         self.assertEqual("[aws_sns_topic.alerts.arn]", setting(alarm, "alarm_actions"))
 
 
+class TestTaskTags(unittest.TestCase):
+    """Fargate cost follows the running task's tags, so both starters pass the definition's on."""
+
+    TAG_ON_CREATE = (
+        r'actions\s*=\s*\["ecs:TagResource"\]\s*'
+        r'resources\s*=\s*\["arn:\$\{local\.partition\}:ecs:\$\{var\.region\}:'
+        r'\$\{local\.account_id\}:task/\$\{aws_ecs_cluster\.silver\.name\}/\*"\]\s*'
+        r'condition\s*\{\s*test\s*=\s*"StringEquals"\s*'
+        r'variable\s*=\s*"ecs:CreateAction"\s*values\s*=\s*\["RunTask"\]'
+    )
+
+    def test_the_labeller_target_propagates_the_definitions_tags(self) -> None:
+        target = block("labels.tf", 'resource "aws_cloudwatch_event_target" "labeller"')
+
+        self.assertEqual('"TASK_DEFINITION"', setting(target, "propagate_tags"))
+
+    def test_the_consumer_may_tag_the_tasks_it_starts(self) -> None:
+        policy = block("queue.tf", 'data "aws_iam_policy_document" "consumer"')
+
+        self.assertRegex(policy, self.TAG_ON_CREATE)
+
+    def test_the_labeller_starter_may_tag_the_tasks_it_starts(self) -> None:
+        policy = block("labels.tf", 'data "aws_iam_policy_document" "labeller_start"')
+
+        self.assertRegex(policy, self.TAG_ON_CREATE)
+
+
 if __name__ == "__main__":
     unittest.main()

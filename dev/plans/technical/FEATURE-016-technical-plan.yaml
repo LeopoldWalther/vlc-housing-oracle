@@ -451,7 +451,7 @@ technical_plan:
     - id: "3.3"
       title: "Tasks carry the project tag"
       description: "Review M1: both starters propagate the task definition's tags, with the right to tag on create."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 1.0
       depends_on: ["3.2"]
