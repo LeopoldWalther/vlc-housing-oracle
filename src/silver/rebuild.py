@@ -9,9 +9,12 @@ repository root, or as the Fargate task's entry point::
 
 import argparse
 import json
+import os
 import resource
 import sys
+import threading
 import time
+import traceback
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -196,6 +199,8 @@ class BackfillRequired(Exception):
 # The command's exit code for a refused run: its input or its tables are wrong, so a retry of
 # the same run would be refused again. src/silver/consumer.py holds the same value.
 EXIT_REFUSED = 3
+# The exit code of timeout(1): the run was ended at its run-time limit.
+EXIT_RUN_TIME_LIMIT = 124
 
 REFUSALS = (
     LandingContractError,
@@ -836,6 +841,36 @@ def s3_commits(s3_client, location: str, exclude: Collection[str]) -> list[Landi
     return commits
 
 
+def arm_run_time_limit(
+    seconds: int, *, timer=threading.Timer, exit: Callable[[int], object] = os._exit
+) -> threading.Timer:
+    """Start a daemon timer that ends the process after ``seconds``, with exit code 124.
+
+    At the limit it writes why and every thread's stack to stderr, so the log shows where the run
+    stood. ``os._exit`` because ``sys.exit`` in the timer's thread would end only that thread; it
+    skips every ``finally`` clause, so a run ended at its limit prints no telemetry line.
+    """
+
+    def end_the_run() -> None:
+        print(f"Silver run ended: run-time limit of {seconds} s reached", file=sys.stderr)
+        for frame in sys._current_frames().values():
+            traceback.print_stack(frame, file=sys.stderr)
+        sys.stderr.flush()
+        exit(EXIT_RUN_TIME_LIMIT)
+
+    limit = timer(seconds, end_the_run)
+    limit.daemon = True
+    limit.start()
+    return limit
+
+
+def _positive_seconds(value: str) -> int:
+    seconds = int(value)
+    if seconds <= 0:
+        raise argparse.ArgumentTypeError(f"must be a positive number of seconds, not {value}")
+    return seconds
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -848,6 +883,7 @@ def main(
     0: done, or nothing pending. 1: failed (an unhandled error, with Python's traceback; the
     queue retries it). 2: usage. 3: refused (``REFUSALS``; retrying cannot help), with one
     line on stderr naming the defect and the type of its cause, never the cause's text.
+    124: ended at its ``--run-time-limit`` (``arm_run_time_limit``), with every thread's stack.
 
     Every ending but a usage error prints one JSON line last on stdout (``run_line``): the
     outcome (ok, nothing_pending, refused or failed), the runs pending and processed, the
@@ -881,10 +917,17 @@ def main(
         help="the text labeller's stored answers, a directory or s3://bucket/prefix (ADR 0005); "
         "a run given it also writes listing_text_label",
     )
+    parser.add_argument(
+        "--run-time-limit",
+        type=_positive_seconds,
+        metavar="SECONDS",
+        help="end the run with exit code 124 after this many seconds; without it, no limit",
+    )
     arguments = parser.parse_args(argv)
     on_s3 = arguments.landing.startswith("s3://")
     if not on_s3 and not Path(arguments.landing).is_dir():
         parser.error(f"--landing {arguments.landing} is not a directory")
+    limit = arm_run_time_limit(arguments.run_time_limit) if arguments.run_time_limit else None
 
     started = clock()
     backfill = arguments.mode == "backfill"
@@ -935,6 +978,8 @@ def main(
         print(f"Silver run refused: {error}{_cause(error)}", file=sys.stderr)
         return EXIT_REFUSED
     finally:
+        if limit:
+            limit.cancel()
         if arguments.metrics and remaining is not None:
             _publish_metrics(cloudwatch_client, remaining, unknown_feature_patterns)
         line = run_line(

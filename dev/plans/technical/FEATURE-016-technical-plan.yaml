@@ -236,7 +236,7 @@ technical_plan:
     - id: "2.1"
       title: "The run-time limit"
       description: "arm_run_time_limit and --run-time-limit as the conventions say (review M2)."
-      status: "not_started"
+      status: "done"
       complexity: "medium"
       estimated_hours: 1.25
       depends_on: ["1.3"]
