@@ -1,6 +1,7 @@
 """The operator, or the Fargate task, runs Silver from the command line against landing v3."""
 
 import contextlib
+import inspect
 import io
 import json
 import os
@@ -16,7 +17,7 @@ from pyiceberg.catalog.sql import SqlCatalog
 
 from src.reference.census_sections import convert
 from src.silver.landing import LandingContractError
-from src.silver.rebuild import DAY_TABLES, main
+from src.silver.rebuild import DAY_TABLES, EXIT_RUN_TIME_LIMIT, arm_run_time_limit, main
 from src.synthetic.landing import generate_landing_v3
 from src.synthetic.reference import PROVINCE, SYNTHETIC_CRS, write_census_archive
 
@@ -538,6 +539,128 @@ class TestSilverCli(unittest.TestCase):
             contextlib.redirect_stderr(io.StringIO()),
         ):
             return main(list(arguments))
+
+    # main arms the run-time limit only when asked and always cancels it (FEATURE-016).
+
+    def arming(self) -> list[tuple[int, "FakeTimer"]]:
+        """Patch arm_run_time_limit with a fake; the returned list fills as main arms it."""
+        armed: list[tuple[int, FakeTimer]] = []
+
+        def arm(seconds: int) -> FakeTimer:
+            timer = FakeTimer(seconds, lambda: None)
+            armed.append((seconds, timer))
+            return timer
+
+        self.enterContext(mock.patch("src.silver.rebuild.arm_run_time_limit", side_effect=arm))
+        return armed
+
+    def test_without_the_flag_no_limit_is_armed(self) -> None:
+        armed = self.arming()
+
+        code, _ = self.run_main("--landing", str(self.landing), "--catalog", "test")
+
+        self.assertEqual(0, code)
+        self.assertEqual([], armed)
+
+    def test_the_limit_is_armed_and_cancelled_when_main_returns(self) -> None:
+        armed = self.arming()
+
+        code, _ = self.run_main(
+            "--landing", str(self.landing), "--catalog", "test", "--run-time-limit", "1800"
+        )
+
+        self.assertEqual(0, code)
+        self.assertEqual([1800], [seconds for seconds, _ in armed])
+        self.assertTrue(armed[0][1].cancelled)
+
+    def test_the_limit_is_cancelled_when_main_raises(self) -> None:
+        armed = self.arming()
+
+        with (
+            mock.patch(
+                "src.silver.rebuild.process_landing", side_effect=duckdb.IOException("boom")
+            ),
+            self.assertRaises(duckdb.IOException),
+        ):
+            self.run_main(
+                "--landing", str(self.landing), "--catalog", "test", "--run-time-limit", "1800"
+            )
+
+        self.assertTrue(armed[0][1].cancelled)
+
+    def test_a_limit_that_is_not_positive_is_a_usage_error(self) -> None:
+        armed = self.arming()
+
+        for value in ("0", "-5"):
+            with self.subTest(value=value), self.assertRaises(SystemExit) as exited:
+                self.run_main(
+                    "--landing", str(self.landing), "--catalog", "test", "--run-time-limit", value
+                )
+
+            self.assertEqual(2, exited.exception.code)
+        self.assertEqual([], armed)
+
+
+class FakeTimer:
+    """Records how threading.Timer was used, without a thread."""
+
+    def __init__(self, interval: float, function) -> None:
+        self.interval, self.function = interval, function
+        self.daemon = False
+        self.started = self.cancelled = False
+
+    def start(self) -> None:
+        self.started = True
+
+    def cancel(self) -> None:
+        self.cancelled = True
+
+
+class TestRunTimeLimit(unittest.TestCase):
+    def test_it_starts_one_daemon_timer_of_the_limit(self) -> None:
+        timer = arm_run_time_limit(1800, timer=FakeTimer, exit=lambda _code: None)
+
+        self.assertEqual(1800, timer.interval)
+        self.assertTrue(timer.daemon)
+        self.assertTrue(timer.started)
+
+    def test_at_the_limit_it_writes_why_and_the_stacks_and_exits_124(self) -> None:
+        exits: list[int] = []
+        timer = arm_run_time_limit(1800, timer=FakeTimer, exit=exits.append)
+        errors = io.StringIO()
+
+        with contextlib.redirect_stderr(errors):
+            timer.function()
+
+        self.assertEqual([EXIT_RUN_TIME_LIMIT], exits)
+        self.assertEqual(124, EXIT_RUN_TIME_LIMIT)
+        self.assertIn("Silver run ended: run-time limit of 1800 s reached", errors.getvalue())
+        self.assertIn("test_at_the_limit_it_writes_why_and_the_stacks", errors.getvalue())
+
+    def test_the_default_exit_ends_the_process_from_any_thread(self) -> None:
+        # sys.exit in a timer thread would end only that thread (review M2).
+        default = inspect.signature(arm_run_time_limit).parameters["exit"].default
+
+        self.assertIs(os._exit, default)
+
+    def test_a_real_limit_ends_a_busy_process_with_124(self) -> None:
+        script = (
+            "import time; from src.silver.rebuild import arm_run_time_limit; "
+            "arm_run_time_limit(1); time.sleep(60)"
+        )
+
+        completed = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+
+        self.assertEqual(124, completed.returncode)
+        self.assertIn("run-time limit of 1 s reached", completed.stderr)
+        self.assertIn("time.sleep(60)", completed.stderr)
 
 
 if __name__ == "__main__":
