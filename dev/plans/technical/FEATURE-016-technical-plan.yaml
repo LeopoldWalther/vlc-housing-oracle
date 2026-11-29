@@ -368,7 +368,7 @@ technical_plan:
     - id: "3.1"
       title: "Heartbeat"
       description: "The pending_runs alarm becomes the heartbeat of the conventions."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.5
       depends_on: ["2.3"]

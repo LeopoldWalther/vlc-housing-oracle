@@ -116,18 +116,21 @@ resource "aws_cloudwatch_metric_alarm" "dead_letter" {
   alarm_actions       = [aws_sns_topic.alerts.arn]
 }
 
+# The heartbeat. Every Silver run that lists the commits publishes PendingRuns, so two days
+# without a data point mean no run is starting, and two days whose smallest count stays above
+# zero mean the runs keep failing or being refused. Either way the alarm mails once.
 resource "aws_cloudwatch_metric_alarm" "pending_runs" {
   alarm_name          = "${local.name}-pending-runs"
-  alarm_description   = "Landing runs have waited for Silver for six hours."
+  alarm_description   = "Silver has not caught up with landing for two days: either its runs are not starting (no PendingRuns data point at all), or they keep failing or being refused (pending runs never reached zero). Read the task log and the consumer's log; runbook: docs/silver-rebuild.md."
   namespace           = local.name
   metric_name         = "PendingRuns"
   statistic           = "Minimum"
-  period              = 3600
-  evaluation_periods  = 6
-  datapoints_to_alarm = 6
+  period              = 86400
+  evaluation_periods  = 2
+  datapoints_to_alarm = 2
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0
-  treat_missing_data  = "notBreaching"
+  treat_missing_data  = "breaching"
   alarm_actions       = [aws_sns_topic.alerts.arn]
 }
 
