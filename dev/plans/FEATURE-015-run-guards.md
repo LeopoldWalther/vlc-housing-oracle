@@ -1,7 +1,7 @@
 # FEATURE-015 — Run guards: a Silver run refuses what it cannot do correctly
 
-**Status:** 🟡 In progress · **Effort:** M (~9h) · **Priority:** High
-**Branch root:** `feature/run-guards` · **Created:** 2026-11-22 · **Updated:** 2026-11-23
+**Status:** 🟢 Complete · **Effort:** M (~9h) · **Priority:** High
+**Branch root:** `feature/run-guards` · **Created:** 2026-11-22 · **Updated:** 2026-11-29
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-015.md`).
 > Implemented by `implementer` from `dev/plans/technical/FEATURE-015-technical-plan.yaml`.
@@ -128,7 +128,7 @@ retry can cure. Today all three cases end with exit 0 or with the wrong label.
 
 ### Phase 1 — Version guard
 
-- [ ] **1.1 Rule version.** RED in `tests/test_silver_incremental.py`: process all commits but
+- [x] **1.1 Rule version.** RED in `tests/test_silver_incremental.py`: process all commits but
     the last, patch `src.silver.rebuild.TRANSFORMATION_VERSION` to `silver-v2`, process
     incrementally; assert `BackfillRequired` naming both versions and unchanged snapshot ids.
     Fails today: the run returns and `observation` holds both versions. GREEN:
@@ -136,49 +136,49 @@ retry can cure. Today all three cases end with exit 0 or with the wrong label.
     and the guard in `process_landing`, before the pending set. Then pin: a backfill under the
     patch passes and the next incremental run too; a backfill whose `record_ingested` raises
     leaves incremental runs refused.
-- [ ] **1.2 Redaction version.** RED: the same with `REDACTION_VERSION` patched to `r3`. Fails
+- [x] **1.2 Redaction version.** RED: the same with `REDACTION_VERSION` patched to `r3`. Fails
     today: `listing_text` holds `r2` and `r3` rows. Second case: a `listing_text` whose current
     summary lacks the property is refused as unknown. GREEN: read the summary in the guard.
 
 ### Phase 2 — Days of a pending file
 
-- [ ] **2.1 A file's days equal its commit's.** RED in `tests/test_silver_incremental.py`: remove
+- [x] **2.1 A file's days equal its commit's.** RED in `tests/test_silver_incremental.py`: remove
     one day from `observed_dates.observation` of a synthetic commit and process; assert
     `LandingContractError` naming table, run and day, and no table written. Fails today: the run
     returns without that day's rows. Also a commit naming a day its file lacks. GREEN: the
     commit's days reach `_check_v3_file` the way its counts do; unit cases in
     `tests/test_silver_landing_v3.py`.
-- [ ] **2.2 Every pending file is checked.** RED: a commit with no day and count 0 for `walk`
+- [x] **2.2 Every pending file is checked.** RED: a commit with no day and count 0 for `walk`
     over a file with rows. Fails today: the file is never opened. GREEN: check the four files
     of every run that has a commit; the views stay over the named runs.
 
 ### Phase 3 — Refused or failed
 
-- [ ] **3.1 Read errors stay read errors.** RED in `tests/test_silver_landing_v3.py`: a
+- [x] **3.1 Read errors stay read errors.** RED in `tests/test_silver_landing_v3.py`: a
     connection double raising `duckdb.IOException` gives that exception, not
     `LandingContractError`; a `duckdb.HTTPException` with `status_code` 404 gives "has no file";
     a file of garbage bytes gives "is not a Parquet file". Fails today: relabelled, relabelled
     without the reason, uncaught. The same three for `read_census_sections`. GREEN: one function
     in `landing.py` that names the defect of a read error or returns nothing, used at both sites.
-- [ ] **3.2 Exit code 3.** RED in `tests/test_silver_cli.py`: the three refusal tests expect 3
+- [x] **3.2 Exit code 3.** RED in `tests/test_silver_cli.py`: the three refusal tests expect 3
     (`:179`, `:245`, `:305`); a commit of another version exits 3 without a traceback; a version
     mismatch exits 3 with `backfill` on stderr, also when nothing is pending; a refusal with a
     cause prints the cause's type; a patched `duckdb.IOException` exits 1. GREEN: `EXIT_REFUSED`,
     commit listing and the guard inside the block, the cause in the line. A run refused before
     its commits are known publishes no `PendingRuns`.
-- [ ] **3.3 The consumer does not retry a refusal.** RED in `tests/test_silver_consumer.py`:
+- [x] **3.3 The consumer does not retry a refusal.** RED in `tests/test_silver_consumer.py`:
     `stopped(3)` returns `{"task": ..., "exit_code": 3}`; fails today with `TaskFailed`. A
     second test pins the consumer's constant equal to `EXIT_REFUSED`. GREEN: one branch in
     `_outcome` and one log line. Exit 1 still raises (`:102-104`).
 
 ### Phase 4 — Documents and deployment
 
-- [ ] **4.1 Documents.** `docs/silver-rebuild.md`: exit-code table, modes, alarm table,
+- [x] **4.1 Documents.** `docs/silver-rebuild.md`: exit-code table, modes, alarm table,
     dead-letter steps, and "a new version" in the backfill section. `infra/silver/alerts.tf`: the
     legend names 1 and 3 and who is retried. `docs/adr/0002-incremental-processing.md`, decision
     5: one sentence. `docs/architecture.html`: the weakness "No guard on rule versions" goes.
     Validation: `terraform fmt -check` and `validate`, leak guard, workflow validator.
-- [ ] **4.2 Dry run and deployment (operator; needs the owner's approval; upper bound $0.10).**
+- [x] **4.2 Dry run and deployment (operator; needs the owner's approval; upper bound $0.10).**
     Before the merge: a local backfill of a fresh copy of landing with this branch, as the
     runbook's equality check does, must exit 0; read the log's versions and the summary of
     `listing_text`. After the merge: set `silver_image`, `terraform apply` (task definition,
@@ -228,15 +228,15 @@ three. One-off: one read of landing for the dry run and one apply, under $0.10.
 
 ## Success criteria
 
-- [ ] An incremental run under another rule or redaction version exits 3, names both versions and
+- [x] An incremental run under another rule or redaction version exits 3, names both versions and
     `backfill`, and changes no snapshot; a completed backfill clears it.
-- [ ] A pending file whose days differ from its commit is refused in both modes.
-- [ ] A read error other than a missing or non-Parquet file exits 1 with its cause in the log.
-- [ ] The consumer returns on exit 3 and raises on every other non-zero exit.
-- [ ] Runbook, mail legend, ADR 0002 and the architecture page describe this behaviour.
-- [ ] Every behavior was implemented test-first; suites, lint, format, `terraform validate`, the
+- [x] A pending file whose days differ from its commit is refused in both modes.
+- [x] A read error other than a missing or non-Parquet file exits 1 with its cause in the log.
+- [x] The consumer returns on exit 3 and raises on every other non-zero exit.
+- [x] Runbook, mail legend, ADR 0002 and the architecture page describe this behaviour.
+- [x] Every behavior was implemented test-first; suites, lint, format, `terraform validate`, the
     leak guard and the workflow validator pass.
-- [ ] No speculative scope, secrets, personal data, or generated clutter is introduced.
+- [x] No speculative scope, secrets, personal data, or generated clutter is introduced.
 
 ## Open questions & risks
 
@@ -267,3 +267,6 @@ three. One-off: one read of landing for the dry run and one apply, under $0.10.
     instead of weakening the days check; the mail legend keeps the labeller's exit code 1; a
     refusal line prints the type of its cause, never its text. The three questions are answered
     as recommended.
+- **2026-11-29** — Deployed with the image of `6af2179` (task 4.3). The apply also created the
+    labeller's resources of FEATURE-012, with its start rule disabled. The first Silver run after
+    it exited 0 and no failure mail was sent. Feature complete.
