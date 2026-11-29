@@ -193,7 +193,7 @@ technical_plan:
     - id: "1.3"
       title: "Terraform text tests, and 90 days of the task's log"
       description: "tests/test_infra_silver.py with the block helper; the Silver task's log group keeps 90 days."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.75
       depends_on: ["1.2"]
