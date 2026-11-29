@@ -196,6 +196,7 @@ resource "aws_ecs_task_definition" "silver" {
           "--mode", "incremental",
           "--metrics",
           "--text-labels", "s3://${var.lake_bucket}/enrichment/v1/text_label",
+          "--run-time-limit", tostring(var.run_time_limit_seconds),
         ],
         var.census_sections == "" ? [] : ["--census-sections", var.census_sections],
       )

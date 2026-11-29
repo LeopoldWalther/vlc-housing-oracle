@@ -8,7 +8,9 @@ import re
 import unittest
 from pathlib import Path
 
-INFRA = Path(__file__).resolve().parents[1] / "infra" / "silver"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+INFRA = REPO_ROOT / "infra" / "silver"
+CONSUMER = REPO_ROOT / "src" / "silver" / "consumer.py"
 
 
 def block(file_name: str, header: str) -> str:
@@ -56,6 +58,46 @@ class TestLogs(unittest.TestCase):
         log_group = block("ecs.tf", 'resource "aws_cloudwatch_log_group" "silver"')
 
         self.assertEqual("90", setting(log_group, "retention_in_days"))
+
+
+class TestRunTimeLimit(unittest.TestCase):
+    def variable(self) -> str:
+        try:
+            return block("variables.tf", 'variable "run_time_limit_seconds"')
+        except AssertionError:
+            raise AssertionError("the variable run_time_limit_seconds is not declared") from None
+
+    def test_the_task_passes_the_limit(self) -> None:
+        task = block("ecs.tf", 'resource "aws_ecs_task_definition" "silver"')
+
+        self.assertRegex(task, r'"--run-time-limit",\s*tostring\(var\.run_time_limit_seconds\)')
+
+    def test_the_limit_is_1800_seconds_and_positive(self) -> None:
+        variable = self.variable()
+
+        self.assertEqual("1800", setting(variable, "default"))
+        self.assertRegex(variable, r"condition\s*=\s*var\.run_time_limit_seconds\s*>\s*0")
+
+    def test_a_queued_run_ends_inside_the_consumers_window(self) -> None:
+        # The consumer waits for its task up to the Lambda timeout less its margin, and the queue
+        # delivers a batch maxReceiveCount times; a run at its limit, plus five minutes to start
+        # and stop the task, must end before the batch goes to the dead-letter queue.
+        limit = int(setting(self.variable(), "default"))
+        timeout = int(
+            setting(block("queue.tf", 'resource "aws_lambda_function" "consumer"'), "timeout")
+        )
+        receives = int(
+            setting(block("queue.tf", 'resource "aws_sqs_queue" "silver"'), "maxReceiveCount")
+        )
+        margin_ms = int(
+            re.search(
+                r"^DEADLINE_MARGIN_MS = ([\d_]+)$",
+                CONSUMER.read_text(encoding="utf-8"),
+                re.MULTILINE,
+            ).group(1)
+        )
+
+        self.assertLessEqual(limit + 300, receives * (timeout - margin_ms // 1000))
 
 
 if __name__ == "__main__":

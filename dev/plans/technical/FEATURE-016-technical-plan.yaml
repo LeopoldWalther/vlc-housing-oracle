@@ -281,7 +281,7 @@ technical_plan:
     - id: "2.2"
       title: "The task passes the limit, and the window is pinned"
       description: "Variable run_time_limit_seconds (default 1800, positive) and the task's command; a test pins the window inequality."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 1.0
       depends_on: ["2.1"]
