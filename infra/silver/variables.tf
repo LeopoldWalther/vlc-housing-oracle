@@ -112,3 +112,23 @@ variable "labeller_enabled" {
   type        = bool
   default     = false
 }
+
+variable "monthly_budget_usd" {
+  description = "Monthly cost budget of the whole platform in US dollars; mail at 80 % actual and 100 % forecast. Set it in terraform.tfvars, which git ignores."
+  type        = number
+
+  validation {
+    condition     = var.monthly_budget_usd > 0
+    error_message = "monthly_budget_usd must be a positive amount."
+  }
+}
+
+variable "budget_tag_filters" {
+  description = "Project tags whose resources the budget counts, as key = value: this stack's and the acquisition stack's. Set it in terraform.tfvars, which git ignores."
+  type        = map(string)
+
+  validation {
+    condition     = length(var.budget_tag_filters) > 0
+    error_message = "budget_tag_filters must name at least one project tag."
+  }
+}
