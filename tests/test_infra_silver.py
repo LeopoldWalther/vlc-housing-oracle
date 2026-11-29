@@ -138,5 +138,24 @@ class TestHeartbeat(unittest.TestCase):
         self.assertIn("failing or being refused", description)
 
 
+class TestQueueAge(unittest.TestCase):
+    def test_a_queued_run_that_waits_six_hours_mails(self) -> None:
+        try:
+            alarm = block("alerts.tf", 'resource "aws_cloudwatch_metric_alarm" "queue_age"')
+        except AssertionError:
+            raise AssertionError("no resource aws_cloudwatch_metric_alarm.queue_age") from None
+
+        self.assertEqual('"AWS/SQS"', setting(alarm, "namespace"))
+        self.assertEqual('"ApproximateAgeOfOldestMessage"', setting(alarm, "metric_name"))
+        self.assertRegex(alarm, r"QueueName\s*=\s*aws_sqs_queue\.silver\.name")
+        self.assertEqual('"Maximum"', setting(alarm, "statistic"))
+        self.assertEqual("300", setting(alarm, "period"))
+        self.assertEqual("1", setting(alarm, "evaluation_periods"))
+        self.assertEqual('"GreaterThanThreshold"', setting(alarm, "comparison_operator"))
+        self.assertEqual("21600", setting(alarm, "threshold"))
+        self.assertEqual('"notBreaching"', setting(alarm, "treat_missing_data"))
+        self.assertEqual("[aws_sns_topic.alerts.arn]", setting(alarm, "alarm_actions"))
+
+
 if __name__ == "__main__":
     unittest.main()
