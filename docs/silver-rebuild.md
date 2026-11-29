@@ -16,7 +16,8 @@ one.
 ```bash
 python -m src.silver.rebuild --landing <dir-or-s3://lake-bucket/landing/v3> --catalog <name> \
     [--mode incremental|backfill] [--metrics] [--census-sections <vintage-directory>] \
-    [--text-labels <dir-or-s3://lake-bucket/enrichment/v1/text_label>]
+    [--text-labels <dir-or-s3://lake-bucket/enrichment/v1/text_label>] \
+    [--run-time-limit <seconds>]
 ```
 
 | Mode | What it does |
@@ -40,6 +41,13 @@ task passes it when the variable `census_sections` is set.
 while no answer is stored; a run without it neither reads the answers nor writes that table. The
 AWS task always passes it.
 
+`--run-time-limit` ends the run after that many seconds with exit code 124, after writing
+`Silver run ended: run-time limit of <seconds> s reached` and every thread's stack to stderr, so
+the log shows where the run stood. The process ends at once: nothing after it is committed, and
+the ingest log, written last, still lists the runs as pending. The queued AWS task passes the
+variable `run_time_limit_seconds` (1,800 s); a manual backfill, whose override replaces the
+command, runs without a limit. Without the flag nothing is armed.
+
 A run prints, for example:
 
 ```
@@ -60,10 +68,28 @@ listing_feature_label: snapshot <snapshot-id>
 listing_location: snapshot <snapshot-id>
 listing_text_label: snapshot <snapshot-id>
 unknown feature patterns: 0
+{"event": "silver_run", "mode": "incremental", "outcome": "ok", "pending_runs": 2, "processed_runs": 2, "affected_listings": 431, "duration_seconds": 58.3, "peak_rss_mib": 812.4, "transformation_version": "silver-v1"}
 ```
 
 The `listing_location` line appears only for a run given `--census-sections`, the
 `listing_text_label` line only for a run given `--text-labels`.
+
+Every run but a usage error ends its standard output with one line of JSON, the **run line**,
+which [Run telemetry](#run-telemetry) queries:
+
+| Key | Meaning |
+| --- | --- |
+| `event` | Always `silver_run`, first. |
+| `mode` | `incremental` or `backfill`. |
+| `outcome` | `ok` (processed), `nothing_pending`, `refused` (exit 3) or `failed` (exit 1, the traceback follows on stderr). |
+| `pending_runs` | Runs pending when the commits were listed; `null` when listing itself was refused. |
+| `processed_runs` | Runs processed and recorded; 0 unless the outcome is `ok`. |
+| `affected_listings` | Listings whose rows the run touched; `null` unless the outcome is `ok`. |
+| `duration_seconds` | From the parsed arguments to the end of the run, to 0.1 s. |
+| `peak_rss_mib` | The process's peak resident memory in MiB, to 0.1. |
+| `transformation_version` | The rule version of the code, `silver-v1`. |
+
+A run ended at its run-time limit prints no run line: the process ends before it.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -71,6 +97,7 @@ The `listing_location` line appears only for a run given `--census-sections`, th
 | 1 | Failed: an error the command does not handle, such as a read of S3 that failed for the network or a permission, ends with Python's traceback. In AWS the queue retries it, up to three starts. |
 | 2 | Usage error, for example a `--landing` path that is not a directory. |
 | 3 | Refused: landing breaks the contract (`LandingContractError`: a missing or non-Parquet file, other columns, another row count or other days than its commit names), or a table's columns no longer match its Iceberg schema (`SilverSchemaError`, for example an incremental run over tables a backfill has not migrated yet), or the census-section vintage is missing, is not Parquet or fails its check (`ReferenceDataError`), or a stored answer lacks a column (`StoredAnswerError`), or an incremental run meets tables of another rule or redaction version (`BackfillRequired`). One line on stderr, `Silver run refused: <message>`, names a table, a run, a count, days, versions or the vintage's path and its defect, never a value; when another error caused it, ` [cause: <type>]` follows, never that error's text. A refusal is not retried: the same input would be refused again. |
+| 124 | Ended at its `--run-time-limit`: the stacks are on stderr and nothing after them was committed. In AWS the queue retries it like exit 1. |
 
 The first run into new, empty tables also prints PyIceberg's `UserWarning: Delete operation did
 not match any records`; it is harmless.
@@ -662,6 +689,7 @@ daily 05:30 UTC Scheduler ─┘          │
                                       │ polls DescribeTasks every 15 s
                                       ▼
                       Fargate ARM64 task: --mode incremental --metrics
+                                          --run-time-limit 1800
 ```
 
 - **Why a queue.** A FIFO queue with one message group hands the consumer one batch at a time, so
@@ -677,6 +705,14 @@ daily 05:30 UTC Scheduler ─┘          │
     same task.
 - **Catch-up.** The Scheduler queues one message a day at 05:30 UTC, so a missed event delays
     Silver by at most a day.
+- **Run-time limit.** The consumer can wait for one queued run up to three deliveries of its
+    15-minute window less a minute each, 42 minutes. The task ends itself after
+    `run_time_limit_seconds` (1,800 s), which leaves five minutes to start and stop it, so a run
+    that hangs fails with exit code 124 and is retried instead of being adopted until the
+    message reaches the dead-letter queue. A test pins the inequality.
+- **Tags.** Fargate cost follows the running task's tags, not its definition's. The consumer and
+    the labeller's rule pass the definition's tags on to every task they start, so the platform
+    budget counts the tasks.
 - **Image.** GitHub Actions builds the image on every push to `main` and publishes
     `ghcr.io/<owner>/vlc-housing-oracle-silver:<sha>`. A new image runs only after `silver_image`
     is set to its SHA tag and applied; `latest` is refused by validation. DuckDB's extensions
@@ -701,6 +737,9 @@ daily 05:30 UTC Scheduler ─┘          │
 | `catch_up_enabled` | `false` | Whether the daily catch-up queues a run. |
 | `consumer_enabled` | `true` | Whether the Lambda reads the queue. |
 | `consumer_reserved_concurrency` | `1` | Caps only this function; `null` on an account whose concurrency limit is 10, where AWS refuses any reservation. |
+| `run_time_limit_seconds` | `1800` | A queued Silver run is ended after this many seconds (exit 124). It must fit the consumer's window: limit + 300 ≤ 3 × 840 s. |
+| `monthly_budget_usd` | — | The platform's monthly cost budget in US dollars. |
+| `budget_tag_filters` | — | The project tags whose resources the budget counts, as `key = value`: this stack's and the acquisition stack's. |
 
 ### First deployment
 
@@ -710,6 +749,9 @@ terraform init -backend-config=backend.tfvars
 terraform plan -out=tfplan        # both starters off
 terraform apply tfplan
 ```
+
+Every `plan` and `apply` reads the Cost Explorer API for the cost-allocation tags of the budget,
+about $0.02 each.
 
 Confirm the SNS subscription mail, run one backfill (below), compare its counts with a local
 backfill of the same landing, then set `trigger_enabled = true` and `catch_up_enabled = true` and
@@ -732,7 +774,7 @@ SUBNETS=$(aws ec2 describe-subnets --filters Name=default-for-az,Values=true \
 SG=$(aws ec2 describe-security-groups --filters Name=group-name,Values=$N \
     --query 'SecurityGroups[0].GroupId' --output text)
 aws ecs run-task --cluster $N --task-definition $N --launch-type FARGATE \
-    --started-by manual-backfill \
+    --started-by manual-backfill --propagate-tags TASK_DEFINITION \
     --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SG],assignPublicIp=ENABLED}" \
     --overrides '{"containerOverrides":[{"name":"silver","command":["--landing","s3://<lake-bucket>/landing/v3","--catalog","silver","--mode","backfill","--metrics","--census-sections","s3://<lake-bucket>/reference/v1/census_sections/vintage=<date>","--text-labels","s3://<lake-bucket>/enrichment/v1/text_label"]}]}'
 
@@ -746,6 +788,12 @@ is not set: a backfill without them rewrites every other table and leaves `listi
 was. Keep `--text-labels`: a backfill without it leaves `listing_text_label` as it was.
 
 Messages queued meanwhile stay in the queue and run once the mapping is enabled again.
+
+The backfill runs without a run-time limit: the override names no `--run-time-limit`.
+`--propagate-tags` gives the task the project tag, so the budget counts it. The alarms tolerate a
+disabled mapping for a while: the queue-age alarm mails once a queued message has waited six
+hours, the heartbeat once Silver has not caught up for two days. Enable the mapping when the
+backfill ends and both clear with the next run.
 
 **A new rule or redaction version.** Deploy the image that carries it first, then run the
 backfill above. Incremental starts in between are refused with exit code 3, write nothing and mail
@@ -763,10 +811,28 @@ finishes, so both see the same commits. Compare counts only; never print rows of
 
 | Signal | Fires when | First step |
 | --- | --- | --- |
-| Task-failed rule | A Silver or labeller task stopped with a non-zero exit code or without its container exiting. | Read `/ecs/vlc-housing-silver`, stream prefix `silver/` or `labeller/`. Silver's exit 3 is a refusal: its line names the table and run, the days, or the versions; it is not retried, so every start that meets the same defect mails once. Silver's exit 1 is a failure with a traceback; the queue retries it. The labeller's codes are explained [above](#the-labeller-command). A failed labeller is not retried: the next succeeded Silver task starts it again. |
-| `vlc-housing-silver-dead-letter` | A message reached the dead-letter queue: three starts in a row failed (exit 1, or a task that never ran). A refused run never reaches it. | See below. |
-| `vlc-housing-silver-pending-runs` | `PendingRuns` stayed above 0 for six hours. | Check the consumer log `/aws/lambda/vlc-housing-silver-consumer` and the last task log. |
+| Task-failed rule | A Silver or labeller task stopped with a non-zero exit code or without its container exiting. | Read `/ecs/vlc-housing-silver`, stream prefix `silver/` or `labeller/`. Silver's exit 3 is a refusal: its line names the table and run, the days, or the versions; it is not retried, so every start that meets the same defect mails once. Silver's exit 1 is a failure with a traceback; the queue retries it. Silver's exit 124 is a run ended at its run-time limit, with every thread's stack in the log; the queue retries it. The labeller's codes are explained [above](#the-labeller-command). A failed labeller is not retried: the next succeeded Silver task starts it again. |
+| `vlc-housing-silver-dead-letter` | A message reached the dead-letter queue: three starts in a row failed (exit 1, a task that never ran, or a run ended at its run-time limit, exit 124), or a manual backfill adopted while the mapping was enabled outlived the consumer's window. A refused run never reaches it. | See below. |
+| `vlc-housing-silver-pending-runs` (heartbeat) | For two days in a row, either no run published `PendingRuns` (no run is starting: the mapping is disabled, the starters are off, or the consumer fails before a task starts) or its smallest value stayed above 0 (runs keep failing or being refused). Missing data counts as a breach. | Check the consumer log `/aws/lambda/vlc-housing-silver-consumer`, then the last task log and its run line. |
+| `vlc-housing-silver-queue-age` | A queued message has waited six hours: the mapping is disabled or the consumer keeps failing. | Check the mapping's state and the consumer log. |
+| Budget `vlc-housing-silver-platform` | The month's cost of resources with the project tags passed 80 % of `monthly_budget_usd`, or its forecast passed 100 %. Mail comes from AWS Budgets, not the topic. | Read the bill by service in the Billing console; the run lines show whether runs grew longer. |
 | `vlc-housing-silver-unknown-feature-patterns` | A run found a feature wording that is not in the registry. | Read `feature_pattern` for rows with a null `target` and add them to `src/silver/feature_patterns.py` (see [`feature_pattern`](#feature_pattern)). The alarm clears with the first run after the image with the new registry is deployed; runs with nothing pending leave its state unchanged. |
+
+### Run telemetry
+
+Every run's last line in the task log is its run line (see [The command](#the-command)); the log
+group keeps 90 days. In CloudWatch Logs Insights, on the log group `/ecs/vlc-housing-silver`:
+
+```
+fields @timestamp, outcome, pending_runs, processed_runs, affected_listings,
+       duration_seconds, peak_rss_mib, transformation_version
+| filter event = "silver_run"
+| sort @timestamp desc
+| limit 50
+```
+
+Logs Insights parses the JSON line into fields by itself. Duration and peak memory per run are
+the first evidence when a run grows towards its run-time limit or its 2 GB of memory.
 
 ### The dead-letter queue
 
@@ -774,8 +840,9 @@ The dead-letter queue is a circuit breaker, not a store of work: its messages ca
 because the pending runs are still pending in landing. **Never redrive it.**
 
 1. Read the last task's log and the consumer's log.
-2. Fix the cause (an image that cannot start, a read that keeps failing, a run longer than the
-    consumer can wait for). A contract breach or a version that needs a backfill is a refusal
+2. Fix the cause (an image that cannot start, a read that keeps failing, a run that keeps
+    reaching its run-time limit: read the stacks the limit wrote, and run it by hand as a backfill,
+    which has no limit, until the cause is fixed). A contract breach or a version that needs a backfill is a refusal
     (exit 3) and never lands here.
 3. Purge the dead-letter queue:
     `aws sqs purge-queue --queue-url "$(aws sqs get-queue-url --queue-name vlc-housing-silver-dead-letter.fifo --query QueueUrl --output text)"`.
@@ -784,7 +851,9 @@ because the pending runs are still pending in landing. **Never redrive it.**
 ### Turning it off
 
 Set `trigger_enabled = false` and `catch_up_enabled = false` and apply. Queued messages stay up
-to four days; disable `consumer_enabled` as well to stop the consumer from reading them.
+to four days; disable `consumer_enabled` as well to stop the consumer from reading them. Two days
+later the heartbeat alarm mails once, because no run publishes `PendingRuns` any more; that mail
+is expected while Silver is off.
 
 ### Cost
 

@@ -1014,7 +1014,7 @@ footer .wrap { display: grid; gap: 8px; }
         <dl>
           <div><dt>Why</dt><dd>The review gate ran a spike and found that PyIceberg retries and rebases a conflicting commit. Two overlapping runs would both succeed and could silently corrupt a table, so overlap is prevented before a task starts.</dd></div>
           <div><dt>Instead of</dt><dd>Relying on optimistic concurrency; an S3 lease; a DynamoDB lock.</dd></div>
-          <div><dt>Price</dt><dd>A Lambda that waits for the task. Three deliveries of 15 minutes put a ceiling of about 45 minutes on one queued run; a backfill is started by hand.</dd></div>
+          <div><dt>Price</dt><dd>A Lambda that waits for the task. Three deliveries of 15 minutes give one queued run about 42 minutes, so the task ends itself after 30; a backfill is started by hand and has no limit.</dd></div>
         </dl>
       </article>
 
@@ -1170,8 +1170,8 @@ footer .wrap { display: grid; gap: 8px; }
           </tr>
           <tr>
             <td>Operational excellence</td>
-            <td>All resources are Terraform. A runbook covers first deployment, backfill, rollback and the dead-letter queue. Alarms cover pending runs, the dead-letter queue and unknown feature wordings; a task that fails sends mail. Every feature passes a written plan, a review gate and test-first implementation.</td>
-            <td><code>terraform apply</code> and backfills are manual. The analytics side has one environment. Every alarm depends on a run having happened, so a pipeline that stops starting stays green. Run duration and memory are not recorded, and there is no dashboard.</td>
+            <td>All resources are Terraform. A runbook covers first deployment, backfill, rollback and the dead-letter queue. A heartbeat alarm mails when Silver has not caught up for two days, also when no run starts at all; further alarms cover a queued run waiting six hours, the dead-letter queue and unknown feature wordings; a task that fails sends mail, and a tag-filtered budget mails before the month's cost runs over. Every feature passes a written plan, a review gate and test-first implementation.</td>
+            <td><code>terraform apply</code> and backfills are manual. The analytics side has one environment. Each run logs one line of duration and peak memory, read with the runbook's Logs Insights query; there is no dashboard.</td>
           </tr>
           <tr>
             <td>Performance efficiency</td>
@@ -1214,9 +1214,8 @@ footer .wrap { display: grid; gap: 8px; }
     <ul class="limits">
       <li><strong>No consistency point across tables.</strong><span>A run is up to fourteen separate Iceberg commits. The ingest log written last makes a crash harmless for the pipeline, but a reader can catch a run halfway, and the snapshot ids that belong together are only printed in the task log. Next: a run manifest written last that consumers and a rollback command read.</span></li>
       <li><strong>No table maintenance.</strong><span>Snapshot expiry, compaction and orphan-file removal are not implemented, and every run adds snapshots to every table it rewrites. The policy has to be set before the first training dataset pins a snapshot: tag what is pinned, expire the rest.</span></li>
-      <li><strong>Work per run follows history, not the change.</strong><span>Only the three fact tables are incremental. Label and history tables are recomputed whole, in an in-memory engine on a 2 GB task whose peak memory nobody measures. That is about a minute today at 23,000 listings. Next: record duration and peak memory per run, set a memory limit with spill to disk, then make the per-listing tables incremental.</span></li>
-      <li><strong>Silence is not an alarm.</strong><span>Metrics are published by a run. If the queue consumer is left disabled after a backfill, or commits stop arriving, every alarm stays green. The daily catch-up already produces one datapoint a day, so the fix is to treat a day without one as a breach.</span></li>
-      <li><strong>One lane, no way around a bad commit.</strong><span>Silver processes all pending commits or none. A landing commit that breaks the contract stops every later one, and landing is immutable, so there is no written repair path yet. A healthy run longer than about 45 minutes would also end in the dead-letter queue.</span></li>
+      <li><strong>Work per run follows history, not the change.</strong><span>Only the three fact tables are incremental. Label and history tables are recomputed whole, in an in-memory engine on a 2 GB task. That is about a minute today at 23,000 listings, and every run now logs its duration and peak memory. Next: set a memory limit with spill to disk, then make the per-listing tables incremental.</span></li>
+      <li><strong>One lane, no way around a bad commit.</strong><span>Silver processes all pending commits or none. A landing commit that breaks the contract stops every later one, and landing is immutable, so there is no written repair path yet. A queued run that needs more than 30 minutes is ended, retried, and after three tries reaches the dead-letter queue with a mail; it then has to run by hand as a backfill.</span></li>
       <li><strong>Landing v4 is not consumed yet.</strong><span>The acquisition side already writes a fourth contract version beside v3, with four more detail columns. This repository still pins and reads v3, and no feature owns the move.</span></li>
       <li><strong>Manual deployment, one environment.</strong><span>Infrastructure is applied by hand from a workstation, and the analytics side has no second environment in which to rehearse a backfill or a new image.</span></li>
       <li><strong>The labeller is not in production.</strong><span>Code, tests, Terraform and the evaluation are done; the first deployed batch, the backlog and enabling the start rule are open. Labeller runs are not serialized like Silver runs, and its answer files are protected by a check before the write, not by a conditional write.</span></li>
