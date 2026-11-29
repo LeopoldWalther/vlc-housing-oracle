@@ -559,7 +559,7 @@ technical_plan:
         reads the Cost Explorer API for about $0.02 (review L2). docs/architecture.html: the
         limit "Silence is not an alarm" is removed, the 45-minute sentence of "One lane" and of
         the queue step's price say what is now true.
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 1.25
       depends_on: ["3.4"]
