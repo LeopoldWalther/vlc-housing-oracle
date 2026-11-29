@@ -627,7 +627,7 @@ technical_plan:
         Validation: the next Silver run exits 0 (or prints "nothing pending" in a finished
         week), and no failure mail arrives. Record both in the implementation note and set the
         feature to complete.
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.5
       depends_on: ["4.2"]
