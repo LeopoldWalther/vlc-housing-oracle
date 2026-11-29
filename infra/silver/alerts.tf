@@ -116,6 +116,24 @@ resource "aws_cloudwatch_metric_alarm" "dead_letter" {
   alarm_actions       = [aws_sns_topic.alerts.arn]
 }
 
+# A message that waits six hours means the consumer is not taking batches: the event source
+# mapping is disabled, or the consumer itself keeps failing. The only alarm beyond the account's
+# free ten that this stack adds, at $0.10 a month.
+resource "aws_cloudwatch_metric_alarm" "queue_age" {
+  alarm_name          = "${local.name}-queue-age"
+  alarm_description   = "A queued Silver run has waited six hours: the event source mapping is disabled or the consumer keeps failing. Read the consumer's log; runbook: docs/silver-rebuild.md."
+  namespace           = "AWS/SQS"
+  metric_name         = "ApproximateAgeOfOldestMessage"
+  dimensions          = { QueueName = aws_sqs_queue.silver.name }
+  statistic           = "Maximum"
+  period              = 300
+  evaluation_periods  = 1
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 21600
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+}
+
 # The heartbeat. Every Silver run that lists the commits publishes PendingRuns, so two days
 # without a data point mean no run is starting, and two days whose smallest count stays above
 # zero mean the runs keep failing or being refused. Either way the alarm mails once.
