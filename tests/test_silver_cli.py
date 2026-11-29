@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import duckdb
 from pyiceberg.catalog.sql import SqlCatalog
 
 from src.reference.census_sections import convert
@@ -20,6 +21,11 @@ from src.synthetic.landing import generate_landing_v3
 from src.synthetic.reference import PROVINCE, SYNTHETIC_CRS, write_census_archive
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def clock(*readings: float):
+    """A monotonic clock that returns the given readings in turn."""
+    return iter(readings).__next__
 
 
 class FakeS3:
@@ -440,6 +446,98 @@ class TestSilverCli(unittest.TestCase):
         self.assertIn("Traceback", completed.stderr)
         self.assertIn("IOException: boom", completed.stderr)
         self.assertNotIn("Silver run refused", completed.stderr)
+
+    # Every ending of a run but a usage error prints one JSON line last (FEATURE-016).
+
+    def last_line(self, output: str) -> dict:
+        return json.loads(output.splitlines()[-1])
+
+    def test_a_run_ends_with_its_line(self) -> None:
+        code, output = self.run_main(
+            "--landing", str(self.landing), "--catalog", "test", clock=clock(100.0, 142.5)
+        )
+
+        self.assertEqual(0, code)
+        line = self.last_line(output)
+        self.assertEqual("silver_run", line["event"])
+        self.assertEqual("incremental", line["mode"])
+        self.assertEqual("ok", line["outcome"])
+        self.assertEqual(42.5, line["duration_seconds"])
+        self.assertEqual(self.runs, line["pending_runs"])
+        self.assertEqual(self.runs, line["processed_runs"])
+        self.assertIsInstance(line["affected_listings"], int)
+        self.assertGreater(line["peak_rss_mib"], 0)
+        self.assertEqual("silver-v1", line["transformation_version"])
+
+    def test_a_run_with_nothing_pending_ends_with_its_line(self) -> None:
+        self.run_main("--landing", str(self.landing), "--catalog", "test")
+
+        code, output = self.run_main("--landing", str(self.landing), "--catalog", "test")
+
+        self.assertEqual(0, code)
+        line = self.last_line(output)
+        self.assertEqual(
+            ("nothing_pending", 0, 0),
+            (line["outcome"], line["pending_runs"], line["processed_runs"]),
+        )
+
+    def test_a_refused_run_ends_with_its_line(self) -> None:
+        self.walk_file_with_rows().unlink()
+
+        code, output = self.run_main("--landing", str(self.landing), "--catalog", "test")
+
+        self.assertEqual(3, code)
+        line = self.last_line(output)
+        self.assertEqual("refused", line["outcome"])
+        self.assertEqual(self.runs, line["pending_runs"])
+        self.assertEqual(0, line["processed_runs"])
+        self.assertIsNone(line["affected_listings"])
+
+    def test_a_run_refused_while_listing_has_no_pending_count(self) -> None:
+        commit = sorted((self.landing / "_commits").glob("*.json"))[0]
+        commit.write_text(json.dumps(json.loads(commit.read_text()) | {"version": "v4"}))
+
+        code, output = self.run_main("--landing", str(self.landing), "--catalog", "test")
+
+        self.assertEqual(3, code)
+        line = self.last_line(output)
+        self.assertEqual("refused", line["outcome"])
+        self.assertIsNone(line["pending_runs"])
+
+    def test_a_failed_run_raises_and_still_ends_with_its_line(self) -> None:
+        output = io.StringIO()
+        with (
+            mock.patch(
+                "src.silver.rebuild.process_landing", side_effect=duckdb.IOException("boom")
+            ),
+            self.assertRaises(duckdb.IOException),
+        ):
+            self.run_main_into(output, "--landing", str(self.landing), "--catalog", "test")
+
+        line = self.last_line(output.getvalue())
+        self.assertEqual("failed", line["outcome"])
+        self.assertEqual(self.runs, line["pending_runs"])
+        self.assertEqual(0, line["processed_runs"])
+
+    def test_a_usage_error_prints_no_line(self) -> None:
+        output = io.StringIO()
+        with self.assertRaises(SystemExit) as exited:
+            self.run_main_into(output, "--landing", str(self.root / "nowhere"), "--catalog", "test")
+
+        self.assertEqual(2, exited.exception.code)
+        self.assertEqual("", output.getvalue())
+
+    def run_main_into(self, output: io.StringIO, *arguments: str) -> int:
+        """Like run_main, but the caller keeps the output when main raises."""
+        catalog = SqlCatalog(
+            "test", uri=f"sqlite:///{self.root}/catalog.db", warehouse=f"file://{self.root}"
+        )
+        with (
+            mock.patch("src.silver.rebuild.load_catalog", return_value=catalog),
+            contextlib.redirect_stdout(output),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            return main(list(arguments))
 
 
 if __name__ == "__main__":

@@ -9,7 +9,9 @@ repository root, or as the Fargate task's entry point::
 
 import argparse
 import json
+import resource
 import sys
+import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -36,6 +38,7 @@ from src.silver.property_group import (
     property_group_rows,
 )
 from src.silver.sink import SilverSchemaError, replace_days, upsert_rows, write_silver_tables
+from src.silver.telemetry import peak_rss_mib, run_line
 
 SQL_DIR = Path(__file__).resolve().parent / "sql"
 
@@ -833,12 +836,22 @@ def s3_commits(s3_client, location: str, exclude: Collection[str]) -> list[Landi
     return commits
 
 
-def main(argv: Sequence[str] | None = None, *, s3_client=None, cloudwatch_client=None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    s3_client=None,
+    cloudwatch_client=None,
+    clock: Callable[[], float] = time.monotonic,
+) -> int:
     """Run Silver once and return its exit code.
 
     0: done, or nothing pending. 1: failed (an unhandled error, with Python's traceback; the
     queue retries it). 2: usage. 3: refused (``REFUSALS``; retrying cannot help), with one
     line on stderr naming the defect and the type of its cause, never the cause's text.
+
+    Every ending but a usage error prints one JSON line last on stdout (``run_line``): the
+    outcome (ok, nothing_pending, refused or failed), the runs pending and processed, the
+    listings affected, the duration and the peak memory.
     """
     parser = argparse.ArgumentParser(
         prog="python -m src.silver.rebuild", description="Maintain Silver from landing v3."
@@ -873,12 +886,14 @@ def main(argv: Sequence[str] | None = None, *, s3_client=None, cloudwatch_client
     if not on_s3 and not Path(arguments.landing).is_dir():
         parser.error(f"--landing {arguments.landing} is not a directory")
 
-    catalog = load_catalog(arguments.catalog)
+    started = clock()
     backfill = arguments.mode == "backfill"
     # None until the commits are listed: a refusal while listing measured nothing to publish.
-    remaining = None
+    remaining = pending_runs = None
     unknown_feature_patterns = None
+    outcome, processed_runs, affected = "failed", 0, None
     try:
+        catalog = load_catalog(arguments.catalog)
         ingested = {} if backfill else ingested_runs(catalog, NAMESPACE)
         if on_s3:
             if s3_client is None:
@@ -888,11 +903,12 @@ def main(argv: Sequence[str] | None = None, *, s3_client=None, cloudwatch_client
             todo = s3_commits(s3_client, arguments.landing, set(ingested))
         else:
             todo = [c for c in local_commits(Path(arguments.landing)) if c.run_id not in ingested]
-        remaining = len(todo)
+        remaining = pending_runs = len(todo)
         if not backfill:
             require_current_versions(catalog, ingested)
         if not todo:
             print("nothing pending")
+            outcome = "nothing_pending"
         else:
             with duckdb.connect() as connection:
                 if on_s3 or any(
@@ -912,13 +928,28 @@ def main(argv: Sequence[str] | None = None, *, s3_client=None, cloudwatch_client
                 )
             remaining = 0
             unknown_feature_patterns = result.unknown_feature_patterns
+            outcome, processed_runs, affected = "ok", len(result.processed), result.affected
             _report(result)
     except REFUSALS as error:
+        outcome = "refused"
         print(f"Silver run refused: {error}{_cause(error)}", file=sys.stderr)
         return EXIT_REFUSED
     finally:
         if arguments.metrics and remaining is not None:
             _publish_metrics(cloudwatch_client, remaining, unknown_feature_patterns)
+        line = run_line(
+            mode=arguments.mode,
+            outcome=outcome,
+            pending_runs=pending_runs,
+            processed_runs=processed_runs,
+            affected_listings=affected,
+            duration_seconds=clock() - started,
+            peak_rss_mib=peak_rss_mib(
+                resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, sys.platform
+            ),
+            transformation_version=TRANSFORMATION_VERSION,
+        )
+        print(line, flush=True)
     return 0
 
 

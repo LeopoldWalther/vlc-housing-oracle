@@ -145,7 +145,7 @@ technical_plan:
     - id: "1.2"
       title: "Every ending prints the line"
       description: "main takes clock, sets the outcome as it goes and prints the line last in its finally clause."
-      status: "not_started"
+      status: "done"
       complexity: "medium"
       estimated_hours: 1.5
       depends_on: ["1.1"]
