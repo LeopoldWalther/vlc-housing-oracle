@@ -86,6 +86,13 @@ class TestConsumer(unittest.TestCase):
             started["networkConfiguration"]["awsvpcConfiguration"],
         )
 
+    def test_a_started_task_carries_the_task_definitions_tags(self) -> None:
+        ecs = FakeEcs(running=[], states=[stopped(0)])
+
+        run(ecs)
+
+        self.assertEqual("TASK_DEFINITION", ecs.started[0]["propagateTags"])
+
     def test_with_a_task_running_it_adopts_it_and_starts_none(self) -> None:
         ecs = FakeEcs(running=["arn:syn:task/earlier"], states=[RUNNING, stopped(0)])
 

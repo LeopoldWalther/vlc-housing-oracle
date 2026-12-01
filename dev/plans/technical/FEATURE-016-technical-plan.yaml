@@ -1,0 +1,750 @@
+# Technical plan for FEATURE-016 — Alarms for silence, a run-time limit and run telemetry.
+# Emitted by the reviewer with the approval of 2026-11-27. It carries corrections M1 to M4 and
+# L1, L2 of the review. Task statuses here are the source of truth for progress.
+
+technical_plan:
+  metadata:
+    for_feature: "FEATURE-016"
+    created_by: "reviewer_agent"
+    created_at: "2026-11-27"
+    version: "1.0"
+    total_tasks: 14
+    estimated_hours: "13.0"
+    risk_level: "low"
+    critical_path: ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1", "3.2", "3.3", "3.4", "4.1", "4.2", "4.3", "4.4"]
+    feature_plan: "dev/plans/FEATURE-016-silence-alarms.md"
+    reviewed_plan: "dev/reviews/REVIEW-FEATURE-016.md"
+
+  validation:
+    required_checks:
+      - "python-lint-and-test"
+      - "terraform-validate"
+      - "workflow-consistency"
+    # No coverage threshold is configured.
+    min_coverage: null
+    baseline_commands:
+      - "pip install -r requirements.txt -r requirements-dev.txt"
+      - "python -m unittest discover -s tests -t . -v"
+      - "python dev/tools/check_leaks.py"
+      - "python dev/tools/validate_workflow.py"
+      - "ruff check src tests dev && ruff format --check src tests dev"
+    final_commands:
+      - "python -m unittest discover -s tests -t . -v"
+      - "python dev/tools/check_leaks.py"
+      - "python dev/tools/validate_workflow.py"
+      - "ruff check src tests dev && ruff format --check src tests dev"
+      - "terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+
+  conventions: |
+    - No table, schema or rule changes: TRANSFORMATION_VERSION stays "silver-v1", no backfill.
+      The existing print lines of a run stay as they are.
+    - src/silver/telemetry.py, two pure functions:
+        peak_rss_mib(ru_maxrss: int, platform: str) -> float
+          kibibytes on "linux", bytes on "darwin" (sys.platform values); rounded to 0.1 MiB;
+          any other platform raises ValueError naming it.
+        run_line(*, mode, outcome, pending_runs, processed_runs, affected_listings,
+                 duration_seconds, peak_rss_mib, transformation_version) -> str
+          one line of JSON (json.dumps, no indent) with "event": "silver_run" first and then the
+          eight keys in this order; duration rounded to 0.1 s. None is written as null.
+    - main(argv, *, s3_client=None, cloudwatch_client=None, clock=time.monotonic) in
+      src/silver/rebuild.py (review M3; FEATURE-015's structure is kept):
+        outcome "ok" after a run that processed, "nothing_pending", "refused" for REFUSALS
+        (exit 3), "failed" for any other exception, which still propagates (exit 1).
+        pending_runs is the count set after listing (None when listing was refused),
+        processed_runs is len(result.processed) or 0, affected_listings is result.affected or
+        None. The clock is read once after the arguments are parsed and once in the finally
+        clause; peak memory is resource.getrusage(resource.RUSAGE_SELF).ru_maxrss with
+        sys.platform. The line is printed to standard output, flushed, as the last statement of
+        the finally clause, after the metrics. A usage error (exit 2) prints no line.
+    - Run-time limit (review M2), in src/silver/rebuild.py:
+        EXIT_RUN_TIME_LIMIT = 124
+        arm_run_time_limit(seconds: int, *, timer=threading.Timer, exit=os._exit) -> Timer
+          creates timer(seconds, callback), sets daemon = True, starts and returns it. The
+          callback writes "Silver run ended: run-time limit of <seconds> s reached" to
+          sys.stderr, then every thread's stack (traceback.print_stack over
+          sys._current_frames().values(), file=sys.stderr), flushes sys.stderr and calls
+          exit(EXIT_RUN_TIME_LIMIT). Not faulthandler: it needs a real file descriptor.
+        --run-time-limit SECONDS: a positive integer, else parser.error (exit 2). main arms it
+        right after parsing and cancels it in the finally clause. Without the flag nothing is
+        armed. os._exit skips finally: a run ended at its limit prints no telemetry line.
+    - Terraform tests (tests/test_infra_silver.py) read the .tf files as text, the way
+      tests/test_tooling_pins.py reads the CI workflow: a helper cuts one block
+      `resource "<type>" "<name>" {` out by brace counting and the assertions use regular
+      expressions on it. No terraform binary, no AWS.
+    - Window (task 2.2): default of run_time_limit_seconds + 300 <= maxReceiveCount x (Lambda
+      timeout - DEADLINE_MARGIN_MS / 1000), today 1800 + 300 <= 3 x 840 = 2520.
+    - Heartbeat: alarm "pending_runs" keeps its name: PendingRuns, Minimum, period 86400,
+      evaluation_periods 2, datapoints_to_alarm 2, GreaterThanThreshold 0, treat_missing_data
+      "breaching". Queue age: alarm "queue_age", AWS/SQS ApproximateAgeOfOldestMessage,
+      dimension QueueName = aws_sqs_queue.silver.name, Maximum, period 300, evaluation_periods 1,
+      GreaterThanThreshold 21600, "notBreaching", alarm_actions the alerts topic.
+    - Tag propagation (review M1): the consumer's run_task passes propagateTags =
+      "TASK_DEFINITION"; the labeller's ecs_target sets propagate_tags = "TASK_DEFINITION";
+      the consumer's and the labeller starter's policies gain one statement each:
+      ecs:TagResource on arn:<partition>:ecs:<region>:<account>:task/<cluster name>/*,
+      condition StringEquals ecs:CreateAction = RunTask. The runbook's manual backfill gains
+      --propagate-tags TASK_DEFINITION.
+    - Budget, infra/silver/budget.tf: one aws_budgets_budget "platform", name
+      "${local.name}-platform", budget_type COST, time_unit MONTHLY, limit_unit USD,
+      limit_amount = tostring(var.monthly_budget_usd), cost_filter name "TagKeyValue" with
+      values [for key, value in var.budget_tag_filters : format("user:%s$%s", key, value)],
+      notifications ACTUAL 80 PERCENTAGE and FORECASTED 100 PERCENTAGE, both
+      GREATER_THAN, subscriber_email_addresses [var.alert_email]. One
+      aws_ce_cost_allocation_tag per key of var.budget_tag_filters, status "Active".
+      Variables: monthly_budget_usd (number, no default, validation > 0) and
+      budget_tag_filters (map(string), no default, validation at least one entry). Neither
+      tag of the acquisition stack nor the amount is written in a tracked file; the operator
+      sets both in the git-ignored variables file.
+    - Every AWS step is the owner's, with explicit approval in chat and its upper bound.
+    - All repository artifacts are in English.
+
+  tasks:
+    - id: "1.1"
+      title: "The line and the memory unit"
+      description: "src/silver/telemetry.py with peak_rss_mib and run_line as the conventions say."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 0.75
+      depends_on: []
+      branch: "feature/silence-alarms/1.1-telemetry-line"
+      commit_message: "feat(silver): one machine-readable line per run"
+      acceptance_criteria:
+        - "peak_rss_mib(2_097_152, 'linux') and peak_rss_mib(2_147_483_648, 'darwin') are both 2048.0"
+        - "peak_rss_mib on another platform raises ValueError naming it"
+        - "run_line returns one line that parses as JSON with exactly the nine keys, event first, and writes None as null"
+      tdd:
+        red:
+          test_file: "tests/test_silver_telemetry.py"
+          change: "The three criteria as unit tests."
+          command: "python -m unittest tests.test_silver_telemetry -v"
+          expected_failure: "ModuleNotFoundError: No module named 'src.silver.telemetry'"
+        green:
+          change: "The two functions."
+          command: "python -m unittest tests.test_silver_telemetry -v"
+        refactor:
+          change: "Docstrings state the units; no class."
+          command: "python -m unittest discover -s tests -t . -v && ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest discover -s tests -t . -v"
+        - "ruff check src tests dev && ruff format --check src tests dev"
+      allowed_files:
+        - "src/silver/telemetry.py"
+        - "tests/test_silver_telemetry.py"
+      forbidden_files:
+        - "infra/**"
+        - "contracts/**"
+        - "src/synthetic/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create:
+        - "src/silver/telemetry.py"
+        - "tests/test_silver_telemetry.py"
+      files_to_modify: []
+
+    - id: "1.2"
+      title: "Every ending prints the line"
+      description: "main takes clock, sets the outcome as it goes and prints the line last in its finally clause."
+      status: "done"
+      complexity: "medium"
+      estimated_hours: 1.5
+      depends_on: ["1.1"]
+      branch: "feature/silence-alarms/1.2-every-ending"
+      commit_message: "feat(silver): every run ends with its telemetry line"
+      acceptance_criteria:
+        - "A run with a clock returning 100.0 then 142.5 ends its output with a JSON line: outcome ok, duration_seconds 42.5, pending_runs and processed_runs equal to the synthetic commit count, a positive peak_rss_mib, transformation_version silver-v1"
+        - "A second run ends with outcome nothing_pending, pending_runs 0, processed_runs 0"
+        - "A landing with a missing file exits 3 and ends with outcome refused"
+        - "A commit of another landing version exits 3 with outcome refused and pending_runs null"
+        - "process_landing patched to raise duckdb.IOException exits 1 (raises in process) and still prints a line with outcome failed"
+        - "A usage error prints no line"
+      tdd:
+        red:
+          test_file: "tests/test_silver_cli.py"
+          change: "The six criteria, in process through run_main with clock passed; the last line of standard output is parsed with json.loads."
+          command: "python -m unittest tests.test_silver_cli -v"
+          expected_failure: "TypeError: main() got an unexpected keyword argument 'clock'"
+        green:
+          change: "The clock parameter, the outcome, the line in the finally clause."
+          command: "python -m unittest tests.test_silver_cli -v"
+        refactor:
+          change: "_report stays as it is; main's docstring names the line."
+          command: "python -m unittest discover -s tests -t . -v && ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest discover -s tests -t . -v"
+        - "ruff check src tests dev && ruff format --check src tests dev"
+      allowed_files:
+        - "src/silver/rebuild.py"
+        - "tests/test_silver_cli.py"
+      forbidden_files:
+        - "infra/**"
+        - "contracts/**"
+        - "src/synthetic/**"
+        - "src/silver/landing.py"
+        - "src/silver/sink.py"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "src/silver/rebuild.py"
+        - "tests/test_silver_cli.py"
+
+    - id: "1.3"
+      title: "Terraform text tests, and 90 days of the task's log"
+      description: "tests/test_infra_silver.py with the block helper; the Silver task's log group keeps 90 days."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 0.75
+      depends_on: ["1.2"]
+      branch: "feature/silence-alarms/1.3-log-retention"
+      commit_message: "feat(infra): the Silver task's log is kept 90 days"
+      acceptance_criteria:
+        - "The block helper finds a named resource block and fails with a message naming it when it is absent"
+        - "The Silver task's log group in ecs.tf has retention_in_days = 90"
+        - "terraform fmt -check and validate pass"
+      tdd:
+        red:
+          test_file: "tests/test_infra_silver.py"
+          change: "The helper and an assertion on the log group's retention."
+          command: "python -m unittest tests.test_infra_silver -v"
+          expected_failure: "AssertionError: '30' != '90'"
+        green:
+          change: "retention_in_days = 90 in infra/silver/ecs.tf."
+          command: "python -m unittest tests.test_infra_silver -v"
+        refactor:
+          change: "The helper has a docstring and no other function."
+          command: "python -m unittest discover -s tests -t . -v && ruff check src tests dev && ruff format --check src tests dev && terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+      validation_commands:
+        - "python -m unittest discover -s tests -t . -v"
+        - "terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+      allowed_files:
+        - "tests/test_infra_silver.py"
+        - "infra/silver/ecs.tf"
+      forbidden_files:
+        - "infra/silver/*.tfvars"
+        - "src/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create:
+        - "tests/test_infra_silver.py"
+      files_to_modify:
+        - "infra/silver/ecs.tf"
+
+    - id: "2.1"
+      title: "The run-time limit"
+      description: "arm_run_time_limit and --run-time-limit as the conventions say (review M2)."
+      status: "done"
+      complexity: "medium"
+      estimated_hours: 1.25
+      depends_on: ["1.3"]
+      branch: "feature/silence-alarms/2.1-run-time-limit"
+      commit_message: "feat(silver): a run can be ended at a run-time limit"
+      acceptance_criteria:
+        - "arm_run_time_limit(1800, timer=FakeTimer, exit=fake_exit) starts one daemon timer of 1800 s"
+        - "Its callback writes 'run-time limit of 1800 s reached' and a stack to standard error and calls the exit with 124"
+        - "The default exit is os._exit"
+        - "main arms the limit only when given --run-time-limit and cancels it when it returns or raises"
+        - "--run-time-limit 0 or a negative value exits 2"
+      tdd:
+        red:
+          test_file: "tests/test_silver_cli.py"
+          change: "The five criteria; main's arming is observed by patching src.silver.rebuild.arm_run_time_limit with a fake that returns a timer double."
+          command: "python -m unittest tests.test_silver_cli -v"
+          expected_failure: "ImportError: cannot import name 'arm_run_time_limit' from 'src.silver.rebuild'"
+        green:
+          change: "The function, the constant, the argument, the call and the cancel."
+          command: "python -m unittest tests.test_silver_cli -v"
+        refactor:
+          change: "main's docstring lists exit code 124."
+          command: "python -m unittest discover -s tests -t . -v && ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest discover -s tests -t . -v"
+        - "ruff check src tests dev && ruff format --check src tests dev"
+      allowed_files:
+        - "src/silver/rebuild.py"
+        - "tests/test_silver_cli.py"
+      forbidden_files:
+        - "infra/**"
+        - "contracts/**"
+        - "src/silver/consumer.py"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "src/silver/rebuild.py"
+        - "tests/test_silver_cli.py"
+
+    - id: "2.2"
+      title: "The task passes the limit, and the window is pinned"
+      description: "Variable run_time_limit_seconds (default 1800, positive) and the task's command; a test pins the window inequality."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 1.0
+      depends_on: ["2.1"]
+      branch: "feature/silence-alarms/2.2-task-limit"
+      commit_message: "feat(infra): a queued Silver run is ended inside the consumer's window"
+      acceptance_criteria:
+        - "The Silver task definition's command holds --run-time-limit and tostring(var.run_time_limit_seconds)"
+        - "variables.tf declares run_time_limit_seconds with default 1800 and a validation that it is positive"
+        - "A test reads the Lambda timeout and maxReceiveCount from queue.tf, DEADLINE_MARGIN_MS from the consumer and the default from variables.tf and asserts default + 300 <= receives x (timeout - margin)"
+        - "terraform fmt -check and validate pass"
+      tdd:
+        red:
+          test_file: "tests/test_infra_silver.py"
+          change: "The command and the window assertions."
+          command: "python -m unittest tests.test_infra_silver -v"
+          expected_failure: "AssertionError: the variable run_time_limit_seconds is not declared"
+        green:
+          change: "The variable and the command in ecs.tf."
+          command: "python -m unittest tests.test_infra_silver -v"
+        refactor:
+          change: "The variable's description names the window."
+          command: "python -m unittest discover -s tests -t . -v && terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+      validation_commands:
+        - "python -m unittest discover -s tests -t . -v"
+        - "terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+      allowed_files:
+        - "infra/silver/ecs.tf"
+        - "infra/silver/variables.tf"
+        - "tests/test_infra_silver.py"
+      forbidden_files:
+        - "infra/silver/*.tfvars"
+        - "src/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "infra/silver/ecs.tf"
+        - "infra/silver/variables.tf"
+        - "tests/test_infra_silver.py"
+
+    - id: "2.3"
+      title: "Truthful texts"
+      description: "The dead-letter alarm's description names its three causes; the mail legend's Silver line names 124."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 0.5
+      depends_on: ["2.2"]
+      branch: "feature/silence-alarms/2.3-truthful-texts"
+      commit_message: "fix(infra): the dead-letter alarm and the failure mail name the run-time limit"
+      acceptance_criteria:
+        - "The dead_letter alarm's description names three failed starts, a run ended at its run-time limit, and a backfill adopted with the mapping enabled that outlived the window"
+        - "The failure mail's Silver line names 124 = ended at its run-time limit; the labeller's line is unchanged"
+        - "terraform fmt -check and validate pass"
+      tdd:
+        red:
+          test_file: "tests/test_infra_silver.py"
+          change: "Assertions on both texts."
+          command: "python -m unittest tests.test_infra_silver -v"
+          expected_failure: "AssertionError: 'run-time limit' not found in the dead_letter block"
+        green:
+          change: "infra/silver/alerts.tf."
+          command: "python -m unittest tests.test_infra_silver -v"
+        refactor:
+          change: "None beyond formatting."
+          command: "python -m unittest discover -s tests -t . -v && terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+      validation_commands:
+        - "python -m unittest discover -s tests -t . -v"
+        - "terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+      allowed_files:
+        - "infra/silver/alerts.tf"
+        - "tests/test_infra_silver.py"
+      forbidden_files:
+        - "infra/silver/*.tfvars"
+        - "src/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "infra/silver/alerts.tf"
+        - "tests/test_infra_silver.py"
+
+    - id: "3.1"
+      title: "Heartbeat"
+      description: "The pending_runs alarm becomes the heartbeat of the conventions."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 0.5
+      depends_on: ["2.3"]
+      branch: "feature/silence-alarms/3.1-heartbeat"
+      commit_message: "feat(infra): the pending-runs alarm mails when Silver falls silent"
+      acceptance_criteria:
+        - "pending_runs has period 86400, evaluation_periods 2, datapoints_to_alarm 2 and treat_missing_data breaching"
+        - "Its description names both readings: runs are not starting, or runs keep failing or being refused"
+        - "terraform fmt -check and validate pass"
+      tdd:
+        red:
+          test_file: "tests/test_infra_silver.py"
+          change: "Assertions on the four values and the description."
+          command: "python -m unittest tests.test_infra_silver -v"
+          expected_failure: "AssertionError: '3600' != '86400'"
+        green:
+          change: "The block in alerts.tf and the comment above it."
+          command: "python -m unittest tests.test_infra_silver -v"
+        refactor:
+          change: "None beyond formatting."
+          command: "python -m unittest discover -s tests -t . -v && terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+      validation_commands:
+        - "python -m unittest discover -s tests -t . -v"
+        - "terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+      allowed_files:
+        - "infra/silver/alerts.tf"
+        - "tests/test_infra_silver.py"
+      forbidden_files:
+        - "infra/silver/*.tfvars"
+        - "src/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "infra/silver/alerts.tf"
+        - "tests/test_infra_silver.py"
+
+    - id: "3.2"
+      title: "Queue age"
+      description: "A new alarm queue_age as the conventions say; the owner accepted $0.10 a month (review M4)."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 0.5
+      depends_on: ["3.1"]
+      branch: "feature/silence-alarms/3.2-queue-age"
+      commit_message: "feat(infra): a queued run that waits six hours mails"
+      acceptance_criteria:
+        - "A block aws_cloudwatch_metric_alarm queue_age exists with ApproximateAgeOfOldestMessage, QueueName of aws_sqs_queue.silver, threshold 21600 and notBreaching"
+        - "terraform fmt -check and validate pass"
+      tdd:
+        red:
+          test_file: "tests/test_infra_silver.py"
+          change: "Assertions on the block."
+          command: "python -m unittest tests.test_infra_silver -v"
+          expected_failure: "AssertionError: no resource aws_cloudwatch_metric_alarm.queue_age"
+        green:
+          change: "The alarm in alerts.tf."
+          command: "python -m unittest tests.test_infra_silver -v"
+        refactor:
+          change: "None beyond formatting."
+          command: "python -m unittest discover -s tests -t . -v && terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+      validation_commands:
+        - "python -m unittest discover -s tests -t . -v"
+        - "terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+      allowed_files:
+        - "infra/silver/alerts.tf"
+        - "tests/test_infra_silver.py"
+      forbidden_files:
+        - "infra/silver/*.tfvars"
+        - "src/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "infra/silver/alerts.tf"
+        - "tests/test_infra_silver.py"
+
+    - id: "3.3"
+      title: "Tasks carry the project tag"
+      description: "Review M1: both starters propagate the task definition's tags, with the right to tag on create."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 1.0
+      depends_on: ["3.2"]
+      branch: "feature/silence-alarms/3.3-task-tags"
+      commit_message: "feat(silver): Silver and labeller tasks carry the project tag"
+      acceptance_criteria:
+        - "The consumer's run_task call passes propagateTags TASK_DEFINITION"
+        - "The labeller's ecs_target sets propagate_tags = TASK_DEFINITION"
+        - "The consumer's and the labeller starter's policies allow ecs:TagResource on tasks of the Silver cluster only when ecs:CreateAction is RunTask"
+        - "The consumer still imports only the standard library and boto3"
+        - "terraform fmt -check and validate pass"
+      tdd:
+        red:
+          test_file: "tests/test_silver_consumer.py"
+          change: "test_a_started_task_carries_the_task_definitions_tags asserts started['propagateTags']; tests/test_infra_silver.py asserts the target's propagate_tags and both TagResource statements."
+          command: "python -m unittest tests.test_silver_consumer tests.test_infra_silver -v"
+          expected_failure: "KeyError: 'propagateTags'"
+        green:
+          change: "The argument in consumer.py, the target and the two statements in queue.tf and labels.tf."
+          command: "python -m unittest tests.test_silver_consumer tests.test_infra_silver -v"
+        refactor:
+          change: "A comment says why: Fargate cost follows the task's tags."
+          command: "python -m unittest discover -s tests -t . -v && ruff check src tests dev && ruff format --check src tests dev && terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+      validation_commands:
+        - "python -m unittest discover -s tests -t . -v"
+        - "ruff check src tests dev && ruff format --check src tests dev"
+        - "terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+      allowed_files:
+        - "src/silver/consumer.py"
+        - "tests/test_silver_consumer.py"
+        - "infra/silver/queue.tf"
+        - "infra/silver/labels.tf"
+        - "tests/test_infra_silver.py"
+      forbidden_files:
+        - "infra/silver/*.tfvars"
+        - "src/silver/rebuild.py"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "src/silver/consumer.py"
+        - "tests/test_silver_consumer.py"
+        - "infra/silver/queue.tf"
+        - "infra/silver/labels.tf"
+        - "tests/test_infra_silver.py"
+
+    - id: "3.4"
+      title: "The platform budget"
+      description: "infra/silver/budget.tf and its two variables as the conventions say."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 1.0
+      depends_on: ["3.3"]
+      branch: "feature/silence-alarms/3.4-budget"
+      commit_message: "feat(infra): one cost budget for the platform, filtered by tag"
+      acceptance_criteria:
+        - "budget.tf holds one aws_budgets_budget of type COST, monthly, whose TagKeyValue filter is built from var.budget_tag_filters with format, and two notifications to var.alert_email (ACTUAL 80, FORECASTED 100)"
+        - "budget.tf holds one aws_ce_cost_allocation_tag per key of var.budget_tag_filters with status Active"
+        - "monthly_budget_usd and budget_tag_filters are declared without defaults and with validations"
+        - "No tracked file names the acquisition stack's tag or an amount"
+        - "terraform fmt -check and validate pass; the leak guard passes"
+      tdd:
+        red:
+          test_file: "tests/test_infra_silver.py"
+          change: "Assertions on the budget block, the tag resource and the two variables."
+          command: "python -m unittest tests.test_infra_silver -v"
+          expected_failure: "FileNotFoundError: infra/silver/budget.tf"
+        green:
+          change: "budget.tf and the variables."
+          command: "python -m unittest tests.test_infra_silver -v"
+        refactor:
+          change: "A comment in budget.tf says the budget covers both repositories and that the acquisition repository declares none."
+          command: "python -m unittest discover -s tests -t . -v && terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate && python dev/tools/check_leaks.py"
+      validation_commands:
+        - "python -m unittest discover -s tests -t . -v"
+        - "terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+        - "python dev/tools/check_leaks.py"
+      allowed_files:
+        - "infra/silver/budget.tf"
+        - "infra/silver/variables.tf"
+        - "tests/test_infra_silver.py"
+      forbidden_files:
+        - "infra/silver/*.tfvars"
+        - "src/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create:
+        - "infra/silver/budget.tf"
+      files_to_modify:
+        - "infra/silver/variables.tf"
+        - "tests/test_infra_silver.py"
+
+    - id: "4.1"
+      title: "Runbook and public pages"
+      description: |
+        docs/silver-rebuild.md: the command section (--run-time-limit, the line and its keys,
+        exit 124), the Logs Insights query (filter event = "silver_run", newest first, the
+        duration and memory columns), the settings table (run_time_limit_seconds,
+        monthly_budget_usd, budget_tag_filters), the alarm table (heartbeat, queue age, budget),
+        the dead-letter section, the manual backfill (--propagate-tags TASK_DEFINITION; it runs
+        without a limit; the alarms tolerate six hours and two days of a disabled mapping),
+        "Turning it off" (the heartbeat mails once), and one sentence that every plan or apply
+        reads the Cost Explorer API for about $0.02 (review L2). docs/architecture.html: the
+        limit "Silence is not an alarm" is removed, the 45-minute sentence of "One lane" and of
+        the queue step's price say what is now true.
+      status: "done"
+      complexity: "low"
+      estimated_hours: 1.25
+      depends_on: ["3.4"]
+      branch: "feature/silence-alarms/4.1-docs"
+      commit_message: "docs(silver): silence alarms, the run-time limit and the run line"
+      acceptance_criteria:
+        - "The runbook names exit code 124, the flag, the line's nine keys and the query"
+        - "No document says that a healthy queued run is ended by the dead-letter queue after 45 minutes"
+        - "The leak guard, the workflow validator and the test suite pass"
+      tdd: null
+      validation_commands:
+        - "python dev/tools/check_leaks.py"
+        - "python dev/tools/validate_workflow.py"
+        - "python -m unittest discover -s tests -t . -v"
+      allowed_files:
+        - "docs/silver-rebuild.md"
+        - "docs/architecture.html"
+      forbidden_files:
+        - "src/**"
+        - "tests/**"
+        - "infra/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "docs/silver-rebuild.md"
+        - "docs/architecture.html"
+
+    - id: "4.2"
+      title: "Deployment (operator, with approval)"
+      description: |
+        After the final pull request is merged and its image is built. Needs the owner's explicit
+        approval in chat, upper bound $0.10 a month recurring and $0.05 once. The owner reads the
+        month's bill by service in the Billing console and sets monthly_budget_usd and
+        budget_tag_filters (both stacks' project tags) in the git-ignored variables file; the
+        operator sets silver_image to the merged commit's image. terraform plan must show only:
+        new revisions of the Silver and labeller task definitions with the references to them,
+        the consumer's code and policy, the labeller starter's policy and target, the log group's
+        retention, the changed pending_runs and dead_letter alarms, the failure mail's text, one
+        new alarm, one budget and two cost-allocation tags. Apply. After the next 05:30 run: the
+        line is in the log, the query returns it, the heartbeat is OK, and the run's task carries
+        the project tag (aws ecs describe-tasks --include TAGS). Record in the implementation
+        note: the image's commit, the plan's counts, the run's line without identifiers.
+      status: "not_started"
+      complexity: "low"
+      estimated_hours: 0.75
+      depends_on: ["4.1"]
+      branch: "feature/silence-alarms/4.2-deployment-record"
+      commit_message: "docs(plans): FEATURE-016 deployment"
+      acceptance_criteria:
+        - "terraform plan showed only the expected changes before the apply"
+        - "The first run after the apply printed its line and its task carries the project tag"
+        - "The implementation note records counts and versions only"
+      tdd: null
+      validation_commands:
+        - "python dev/tools/check_leaks.py"
+        - "python dev/tools/validate_workflow.py"
+      allowed_files:
+        - "dev/plans/implementations/FEATURE-016-silence-alarms.md"
+      forbidden_files:
+        - "src/**"
+        - "tests/**"
+        - "infra/silver/*.tf"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Set silver_image back and apply the previous commit's Terraform; the budget and tags are removed by that apply"
+      files_to_create:
+        - "dev/plans/implementations/FEATURE-016-silence-alarms.md"
+      files_to_modify: []
+
+    - id: "4.3"
+      title: "Silence drill (operator, with approval)"
+      description: |
+        Needs approval, upper bound $0.01. After a week's walk has ended, disable the event
+        source mapping until both mails have arrived, at most 72 hours: the queue-age mail six
+        hours after the next 05:30 message, the heartbeat mail within three days. Enable the
+        mapping; both alarms clear and Silver catches up. Record both times in the note.
+      status: "not_started"
+      complexity: "low"
+      estimated_hours: 0.5
+      depends_on: ["4.2"]
+      branch: "feature/silence-alarms/4.3-drill-record"
+      commit_message: "docs(plans): FEATURE-016 silence drill"
+      acceptance_criteria:
+        - "Both mails arrived within their windows and both alarms cleared after the mapping was enabled"
+        - "Silver caught up with exit code 0"
+      tdd: null
+      validation_commands:
+        - "python dev/tools/check_leaks.py"
+        - "python dev/tools/validate_workflow.py"
+      allowed_files:
+        - "dev/plans/implementations/FEATURE-016-silence-alarms.md"
+      forbidden_files:
+        - "src/**"
+        - "tests/**"
+        - "infra/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Enable the event source mapping"
+      files_to_create: []
+      files_to_modify:
+        - "dev/plans/implementations/FEATURE-016-silence-alarms.md"
+
+    - id: "4.4"
+      title: "Cost statement (after one full weekly walk on the new image)"
+      description: |
+        Replace the cost paragraph of docs/silver-rebuild.md by a table per component: Fargate
+        from the telemetry's durations and run counts, the public address, both custom metrics,
+        all alarms of the account under one stated rule (the free ten are used; each further
+        alarm $0.10), logs, S3 storage with the note that snapshots are kept until FEATURE-020,
+        the labeller and the model API as they stand, the Cost Explorer reads of a plan. One
+        sentence says that collection is billed outside AWS and documented in the acquisition
+        repository. The figures come from the owner's reading of the bill by service in the
+        Billing console (no Cost Explorer API call). docs/architecture.html's cost table and
+        README.md's cost row take the new total and its date. Then the feature is complete.
+      status: "not_started"
+      complexity: "low"
+      estimated_hours: 1.0
+      depends_on: ["4.3"]
+      branch: "feature/silence-alarms/4.4-cost-statement"
+      commit_message: "docs: the platform's cost per component"
+      acceptance_criteria:
+        - "The runbook, the architecture page and the README state one total with its date"
+        - "The leak guard and the workflow validator pass"
+      tdd: null
+      validation_commands:
+        - "python dev/tools/check_leaks.py"
+        - "python dev/tools/validate_workflow.py"
+      allowed_files:
+        - "docs/silver-rebuild.md"
+        - "docs/architecture.html"
+        - "README.md"
+        - "dev/plans/implementations/FEATURE-016-silence-alarms.md"
+        - "dev/plans/FEATURE-016-silence-alarms.md"
+        - "dev/plans/README.md"
+      forbidden_files:
+        - "src/**"
+        - "tests/**"
+        - "infra/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "docs/silver-rebuild.md"
+        - "docs/architecture.html"
+        - "README.md"
+        - "dev/plans/implementations/FEATURE-016-silence-alarms.md"
+        - "dev/plans/FEATURE-016-silence-alarms.md"
+        - "dev/plans/README.md"
+
+  git_workflow:
+    base_branch: "main"
+    integration_branch: "feature/silence-alarms/integration"
+    task_branch_strategy: |
+      Start only after FEATURE-015's pull request (#37) is merged (review M3). Create the
+      integration branch from that main and commit the review, this file and the feature plan's
+      progress note there first, in one docs commit. Task 1.1 starts from the integration
+      branch; each later task up to 4.1 starts from the integration branch after its
+      predecessor is merged. Tasks 2.x, 3.x and 1.x share alerts.tf, rebuild.py or
+      test_infra_silver.py, so none runs in parallel. Tasks 4.2 to 4.4 start from main after the
+      final pull request is merged, each with its own small pull request.
+    integration_strategy: |
+      Merge each verified task branch into the integration branch with --no-ff in the order
+      1.1, 1.2, 1.3, 2.1, 2.2, 2.3, 3.1, 3.2, 3.3, 3.4, 4.1, never rewriting history, and run
+      validation.final_commands there. The final pull request goes from the integration branch
+      to main after task 4.1.
+    commit_strategy: "One focused commit per task, using the task's commit_message"
+    commit_message_format: "<type>(<scope>): <description>"
+    allowed_commit_types: ["feat", "fix", "test", "docs", "chore"]
+    push_policy: "Never push or open a PR without explicit user approval; GitHub-visible activity on weekdays only after 17:00 Europe/Berlin, on weekends at any time"
+    final_pr_title: "feat(silver): silence alarms, a run-time limit and run telemetry"
+    final_pr_description: |
+      Implements FEATURE-016: the pending-runs alarm becomes a two-day heartbeat and a new alarm
+      mails when a queued run waits six hours; a queued Silver run is ended at 1,800 s inside the
+      consumer's window (exit 124); every run ends with one JSON line of duration and peak
+      memory, and the log is kept 90 days; Silver and labeller tasks carry the project tag; one
+      tag-filtered cost budget covers the platform. No table or rule changes. See
+      dev/reviews/REVIEW-FEATURE-016.md (approved).
+
+  notes:
+    - "Never print, log or commit a real identifier, bucket, account name, the acquisition stack's tag or the budget amount; infra/silver/*.tfvars are git-ignored and changed only by the operator in task 4.2."
+    - "Every AWS action needs the owner's explicit approval in chat with its upper bound: 4.2 $0.10 a month and $0.05 once, 4.3 $0.01."
+    - "The acquisition repository must propagate its tasks' tags too; the owner hands that over. This feature declares the budget for both repositories; the acquisition repository declares none."
+    - "The labeller's exit codes and its telemetry stay as they are; FEATURE-017 owns them."
+    - "Exit code 124 is the run-time limit; 3 stays FEATURE-015's refusal."
+    - "Status-only workflow artifact updates are implicit administrative files, not implementation scope."

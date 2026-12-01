@@ -195,6 +195,18 @@ data "aws_iam_policy_document" "labeller_start" {
     }
   }
 
+  # Passing the definition's tags on to the task needs the right to tag it, only while starting it.
+  statement {
+    sid       = "TagTheLabellerItStarts"
+    actions   = ["ecs:TagResource"]
+    resources = ["arn:${local.partition}:ecs:${var.region}:${local.account_id}:task/${aws_ecs_cluster.silver.name}/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "ecs:CreateAction"
+      values   = ["RunTask"]
+    }
+  }
+
   statement {
     sid       = "HandTheLabellerItsRoles"
     actions   = ["iam:PassRole"]
@@ -222,6 +234,8 @@ resource "aws_cloudwatch_event_target" "labeller" {
     task_definition_arn = aws_ecs_task_definition.labeller.arn
     launch_type         = "FARGATE"
     task_count          = 1
+    # Fargate cost follows the running task's tags; the definition carries the project's.
+    propagate_tags = "TASK_DEFINITION"
 
     network_configuration {
       subnets          = data.aws_subnets.default.ids

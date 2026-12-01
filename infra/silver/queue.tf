@@ -94,6 +94,18 @@ data "aws_iam_policy_document" "consumer" {
     }
   }
 
+  # Passing the definition's tags on to the task needs the right to tag it, only while starting it.
+  statement {
+    sid       = "TagTheSilverTaskItStarts"
+    actions   = ["ecs:TagResource"]
+    resources = ["arn:${local.partition}:ecs:${var.region}:${local.account_id}:task/${aws_ecs_cluster.silver.name}/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "ecs:CreateAction"
+      values   = ["RunTask"]
+    }
+  }
+
   statement {
     sid       = "SeeTheSilverTasks"
     actions   = ["ecs:ListTasks", "ecs:DescribeTasks"]

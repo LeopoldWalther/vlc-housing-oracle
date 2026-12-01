@@ -98,6 +98,9 @@ def _start_task(ecs, config: ConsumerConfig) -> str:
         launchType="FARGATE",
         count=1,
         startedBy="silver-queue-consumer",
+        # Fargate cost is attributed to the running task's tags, not its definition's: without
+        # them the platform's tag-filtered budget would miss the task.
+        propagateTags="TASK_DEFINITION",
         networkConfiguration={
             "awsvpcConfiguration": {
                 "subnets": list(config.subnets),

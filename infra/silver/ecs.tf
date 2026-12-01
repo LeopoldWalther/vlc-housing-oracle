@@ -45,7 +45,7 @@ resource "aws_ecs_cluster" "silver" {
 
 resource "aws_cloudwatch_log_group" "silver" {
   name              = "/ecs/${local.name}"
-  retention_in_days = 30
+  retention_in_days = 90
 }
 
 data "aws_iam_policy_document" "ecs_tasks_assume" {
@@ -196,6 +196,7 @@ resource "aws_ecs_task_definition" "silver" {
           "--mode", "incremental",
           "--metrics",
           "--text-labels", "s3://${var.lake_bucket}/enrichment/v1/text_label",
+          "--run-time-limit", tostring(var.run_time_limit_seconds),
         ],
         var.census_sections == "" ? [] : ["--census-sections", var.census_sections],
       )

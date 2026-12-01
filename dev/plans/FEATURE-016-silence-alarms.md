@@ -1,6 +1,6 @@
 # FEATURE-016 — Alarms for silence, a run-time limit and run telemetry
 
-**Status:** 🔵 Planned · **Effort:** M (~10h) · **Priority:** High
+**Status:** 🟡 In progress · **Effort:** M (~10h) · **Priority:** High
 **Branch root:** `feature/silence-alarms` · **Created:** 2026-11-22 · **Updated:** 2026-11-23
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-016.md`).
@@ -326,3 +326,9 @@ claim below was checked against the code on that day.
 - **2026-11-23** — A read of the account showed a hand-made account-wide budget. The owner
     decided on budgets per project: this plan declares the platform's, for both repositories,
     filtered by tag (task 3.3). The account-wide budget was deleted the same day.
+- **2026-11-27** — Reviewed and approved with corrections
+    ([REVIEW-FEATURE-016](../reviews/REVIEW-FEATURE-016.md)): tasks must propagate their tags
+    for the budget to see Fargate (new task 3.3, one IAM right); the limit ends the process with
+    `os._exit`; the feature starts after FEATURE-015 and a refusal exits 3; the free ten alarms
+    are used, so the queue-age alarm costs $0.10 a month. Owner decisions: end a queued run at
+    1,800 s; keep the queue-age alarm. The budget's amount is set at deployment.

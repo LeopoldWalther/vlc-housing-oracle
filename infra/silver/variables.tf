@@ -8,6 +8,17 @@ variable "lake_bucket" {
   }
 }
 
+variable "run_time_limit_seconds" {
+  description = "A queued Silver run is ended after this many seconds (exit code 124). With five minutes to start and stop the task it must fit the consumer's window: maxReceiveCount x (Lambda timeout - its margin), 3 x 840 s today. The manual backfill runs without a limit."
+  type        = number
+  default     = 1800
+
+  validation {
+    condition     = var.run_time_limit_seconds > 0
+    error_message = "run_time_limit_seconds must be a positive number of seconds."
+  }
+}
+
 variable "region" {
   description = "AWS region of the lake bucket; the catalog lives beside it."
   type        = string
@@ -100,4 +111,24 @@ variable "labeller_enabled" {
   description = "Whether a succeeded Silver task starts the text labeller. Off until the first batch of one text is checked."
   type        = bool
   default     = false
+}
+
+variable "monthly_budget_usd" {
+  description = "Monthly cost budget of the whole platform in US dollars; mail at 80 % actual and 100 % forecast. Set it in terraform.tfvars, which git ignores."
+  type        = number
+
+  validation {
+    condition     = var.monthly_budget_usd > 0
+    error_message = "monthly_budget_usd must be a positive amount."
+  }
+}
+
+variable "budget_tag_filters" {
+  description = "Project tags whose resources the budget counts, as key = value: this stack's and the acquisition stack's. Set it in terraform.tfvars, which git ignores."
+  type        = map(string)
+
+  validation {
+    condition     = length(var.budget_tag_filters) > 0
+    error_message = "budget_tag_filters must name at least one project tag."
+  }
 }

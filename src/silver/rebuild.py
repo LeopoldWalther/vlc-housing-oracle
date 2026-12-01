@@ -9,7 +9,12 @@ repository root, or as the Fargate task's entry point::
 
 import argparse
 import json
+import os
+import resource
 import sys
+import threading
+import time
+import traceback
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -36,6 +41,7 @@ from src.silver.property_group import (
     property_group_rows,
 )
 from src.silver.sink import SilverSchemaError, replace_days, upsert_rows, write_silver_tables
+from src.silver.telemetry import peak_rss_mib, run_line
 
 SQL_DIR = Path(__file__).resolve().parent / "sql"
 
@@ -193,6 +199,8 @@ class BackfillRequired(Exception):
 # The command's exit code for a refused run: its input or its tables are wrong, so a retry of
 # the same run would be refused again. src/silver/consumer.py holds the same value.
 EXIT_REFUSED = 3
+# The exit code of timeout(1): the run was ended at its run-time limit.
+EXIT_RUN_TIME_LIMIT = 124
 
 REFUSALS = (
     LandingContractError,
@@ -833,12 +841,53 @@ def s3_commits(s3_client, location: str, exclude: Collection[str]) -> list[Landi
     return commits
 
 
-def main(argv: Sequence[str] | None = None, *, s3_client=None, cloudwatch_client=None) -> int:
+def arm_run_time_limit(
+    seconds: int, *, timer=threading.Timer, exit: Callable[[int], object] = os._exit
+) -> threading.Timer:
+    """Start a daemon timer that ends the process after ``seconds``, with exit code 124.
+
+    At the limit it writes why and every thread's stack to stderr, so the log shows where the run
+    stood. ``os._exit`` because ``sys.exit`` in the timer's thread would end only that thread; it
+    skips every ``finally`` clause, so a run ended at its limit prints no telemetry line.
+    """
+
+    def end_the_run() -> None:
+        print(f"Silver run ended: run-time limit of {seconds} s reached", file=sys.stderr)
+        for frame in sys._current_frames().values():
+            traceback.print_stack(frame, file=sys.stderr)
+        sys.stderr.flush()
+        exit(EXIT_RUN_TIME_LIMIT)
+
+    limit = timer(seconds, end_the_run)
+    limit.daemon = True
+    limit.start()
+    return limit
+
+
+def _positive_seconds(value: str) -> int:
+    seconds = int(value)
+    if seconds <= 0:
+        raise argparse.ArgumentTypeError(f"must be a positive number of seconds, not {value}")
+    return seconds
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    s3_client=None,
+    cloudwatch_client=None,
+    clock: Callable[[], float] = time.monotonic,
+) -> int:
     """Run Silver once and return its exit code.
 
     0: done, or nothing pending. 1: failed (an unhandled error, with Python's traceback; the
     queue retries it). 2: usage. 3: refused (``REFUSALS``; retrying cannot help), with one
     line on stderr naming the defect and the type of its cause, never the cause's text.
+    124: ended at its ``--run-time-limit`` (``arm_run_time_limit``), with every thread's stack.
+
+    Every ending but a usage error prints one JSON line last on stdout (``run_line``): the
+    outcome (ok, nothing_pending, refused or failed), the runs pending and processed, the
+    listings affected, the duration and the peak memory.
     """
     parser = argparse.ArgumentParser(
         prog="python -m src.silver.rebuild", description="Maintain Silver from landing v3."
@@ -868,17 +917,26 @@ def main(argv: Sequence[str] | None = None, *, s3_client=None, cloudwatch_client
         help="the text labeller's stored answers, a directory or s3://bucket/prefix (ADR 0005); "
         "a run given it also writes listing_text_label",
     )
+    parser.add_argument(
+        "--run-time-limit",
+        type=_positive_seconds,
+        metavar="SECONDS",
+        help="end the run with exit code 124 after this many seconds; without it, no limit",
+    )
     arguments = parser.parse_args(argv)
     on_s3 = arguments.landing.startswith("s3://")
     if not on_s3 and not Path(arguments.landing).is_dir():
         parser.error(f"--landing {arguments.landing} is not a directory")
+    limit = arm_run_time_limit(arguments.run_time_limit) if arguments.run_time_limit else None
 
-    catalog = load_catalog(arguments.catalog)
+    started = clock()
     backfill = arguments.mode == "backfill"
     # None until the commits are listed: a refusal while listing measured nothing to publish.
-    remaining = None
+    remaining = pending_runs = None
     unknown_feature_patterns = None
+    outcome, processed_runs, affected = "failed", 0, None
     try:
+        catalog = load_catalog(arguments.catalog)
         ingested = {} if backfill else ingested_runs(catalog, NAMESPACE)
         if on_s3:
             if s3_client is None:
@@ -888,11 +946,12 @@ def main(argv: Sequence[str] | None = None, *, s3_client=None, cloudwatch_client
             todo = s3_commits(s3_client, arguments.landing, set(ingested))
         else:
             todo = [c for c in local_commits(Path(arguments.landing)) if c.run_id not in ingested]
-        remaining = len(todo)
+        remaining = pending_runs = len(todo)
         if not backfill:
             require_current_versions(catalog, ingested)
         if not todo:
             print("nothing pending")
+            outcome = "nothing_pending"
         else:
             with duckdb.connect() as connection:
                 if on_s3 or any(
@@ -912,13 +971,30 @@ def main(argv: Sequence[str] | None = None, *, s3_client=None, cloudwatch_client
                 )
             remaining = 0
             unknown_feature_patterns = result.unknown_feature_patterns
+            outcome, processed_runs, affected = "ok", len(result.processed), result.affected
             _report(result)
     except REFUSALS as error:
+        outcome = "refused"
         print(f"Silver run refused: {error}{_cause(error)}", file=sys.stderr)
         return EXIT_REFUSED
     finally:
+        if limit:
+            limit.cancel()
         if arguments.metrics and remaining is not None:
             _publish_metrics(cloudwatch_client, remaining, unknown_feature_patterns)
+        line = run_line(
+            mode=arguments.mode,
+            outcome=outcome,
+            pending_runs=pending_runs,
+            processed_runs=processed_runs,
+            affected_listings=affected,
+            duration_seconds=clock() - started,
+            peak_rss_mib=peak_rss_mib(
+                resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, sys.platform
+            ),
+            transformation_version=TRANSFORMATION_VERSION,
+        )
+        print(line, flush=True)
     return 0
 
 
