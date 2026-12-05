@@ -10,11 +10,15 @@ terraform {
 provider "aws" {
   region = var.region
 
+  # The owner's tag convention of 2026-12-03, shared by every VLC repository: keys are PascalCase
+  # and case-sensitive, and no other cost or ownership keys exist.
   default_tags {
     tags = {
-      project    = "vlc-housing-oracle"
-      layer      = "silver"
-      managed_by = "terraform"
+      Project     = "vlc-housing"
+      Repository  = "LeopoldWalther/vlc-housing-oracle"
+      Environment = "prod"
+      ManagedBy   = "terraform"
+      Component   = "silver"
     }
   }
 }

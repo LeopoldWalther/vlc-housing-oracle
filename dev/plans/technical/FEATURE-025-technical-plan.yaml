@@ -70,7 +70,7 @@ technical_plan:
     - id: "1.1"
       title: "The convention's default tags"
       description: "providers.tf carries exactly the five tags of the convention."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.5
       depends_on: []
