@@ -1,6 +1,6 @@
 # FEATURE-025 — One AWS tag convention, and the budget leaves the Silver stack
 
-**Status:** 🔵 Planned · **Effort:** S (~3h) · **Priority:** Medium
+**Status:** 🟡 In progress · **Effort:** S (~3h) · **Priority:** Medium
 **Branch root:** `feature/tag-convention` · **Created:** 2026-12-03 · **Updated:** 2026-12-05
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-025.md`).

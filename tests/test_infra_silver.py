@@ -238,5 +238,29 @@ class TestBudget(unittest.TestCase):
         )
 
 
+class TestDefaultTags(unittest.TestCase):
+    """Every resource carries the owner's tag convention, shared by every VLC repository."""
+
+    def test_the_provider_tags_follow_the_convention_and_nothing_else(self) -> None:
+        provider = block("providers.tf", 'provider "aws"')
+        tags_map = re.search(r"default_tags\s*\{\s*tags\s*=\s*\{(.*?)\}", provider, re.DOTALL)
+        self.assertIsNotNone(tags_map, "no default_tags in providers.tf")
+
+        tags = dict(re.findall(r'^\s*(\w+)\s*=\s*"([^"]*)"', tags_map.group(1), re.MULTILINE))
+        self.assertEqual(
+            {
+                "Project": "vlc-housing",
+                "Repository": "LeopoldWalther/vlc-housing-oracle",
+                "Environment": "prod",
+                "ManagedBy": "terraform",
+                "Component": "silver",
+            },
+            tags,
+        )
+        for retired in ("project", "layer", "managed_by"):
+            with self.subTest(retired=retired):
+                self.assertNotRegex(provider, rf"(?m)^\s*{retired}\s*=")
+
+
 if __name__ == "__main__":
     unittest.main()
