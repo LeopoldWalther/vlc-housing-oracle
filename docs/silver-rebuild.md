@@ -710,9 +710,12 @@ daily 05:30 UTC Scheduler ─┘          │
     `run_time_limit_seconds` (1,800 s), which leaves five minutes to start and stop it, so a run
     that hangs fails with exit code 124 and is retried instead of being adopted until the
     message reaches the dead-letter queue. A test pins the inequality.
-- **Tags.** Fargate cost follows the running task's tags, not its definition's. The consumer and
-    the labeller's rule pass the definition's tags on to every task they start, so the platform
-    budget counts the tasks.
+- **Tags.** Every resource carries the owner's tag convention, shared by every VLC repository:
+    `Project = vlc-housing`, `Repository = LeopoldWalther/vlc-housing-oracle`,
+    `Environment = prod`, `ManagedBy = terraform` and `Component = silver` (keys are
+    case-sensitive). Fargate cost follows the running task's tags, not its definition's. The
+    consumer and the labeller's rule pass the definition's tags on to every task they start, so
+    the platform budget counts the tasks.
 - **Image.** GitHub Actions builds the image on every push to `main` and publishes
     `ghcr.io/<owner>/vlc-housing-oracle-silver:<sha>`. A new image runs only after `silver_image`
     is set to its SHA tag and applied; `latest` is refused by validation. DuckDB's extensions
@@ -738,8 +741,6 @@ daily 05:30 UTC Scheduler ─┘          │
 | `consumer_enabled` | `true` | Whether the Lambda reads the queue. |
 | `consumer_reserved_concurrency` | `1` | Caps only this function; `null` on an account whose concurrency limit is 10, where AWS refuses any reservation. |
 | `run_time_limit_seconds` | `1800` | A queued Silver run is ended after this many seconds (exit 124). It must fit the consumer's window: limit + 300 ≤ 3 × 840 s. |
-| `monthly_budget_usd` | — | The platform's monthly cost budget in US dollars. |
-| `budget_tag_filters` | — | The project tags whose resources the budget counts, as `key = value`: this stack's and the acquisition stack's. |
 
 ### First deployment
 
@@ -749,9 +750,6 @@ terraform init -backend-config=backend.tfvars
 terraform plan -out=tfplan        # both starters off
 terraform apply tfplan
 ```
-
-Every `plan` and `apply` reads the Cost Explorer API for the cost-allocation tags of the budget,
-about $0.02 each.
 
 Confirm the SNS subscription mail, run one backfill (below), compare its counts with a local
 backfill of the same landing, then set `trigger_enabled = true` and `catch_up_enabled = true` and
@@ -815,7 +813,7 @@ finishes, so both see the same commits. Compare counts only; never print rows of
 | `vlc-housing-silver-dead-letter` | A message reached the dead-letter queue: three starts in a row failed (exit 1, a task that never ran, or a run ended at its run-time limit, exit 124), or a manual backfill adopted while the mapping was enabled outlived the consumer's window. A refused run never reaches it. | See below. |
 | `vlc-housing-silver-pending-runs` (heartbeat) | For two days in a row, either no run published `PendingRuns` (no run is starting: the mapping is disabled, the starters are off, or the consumer fails before a task starts) or its smallest value stayed above 0 (runs keep failing or being refused). Missing data counts as a breach. | Check the consumer log `/aws/lambda/vlc-housing-silver-consumer`, then the last task log and its run line. |
 | `vlc-housing-silver-queue-age` | A queued message has waited six hours: the mapping is disabled or the consumer keeps failing. | Check the mapping's state and the consumer log. |
-| Budget `vlc-housing-silver-platform` | The month's cost of resources with the project tags passed 80 % of `monthly_budget_usd`, or its forecast passed 100 %. Mail comes from AWS Budgets, not the topic. | Read the bill by service in the Billing console; the run lines show whether runs grew longer. |
+| Budget `vlc-housing-silver-platform` | The month's cost of resources tagged `Project = vlc-housing` passed 80 % of the budget, or its forecast passed 100 %. Mail comes from AWS Budgets, not the topic. The budget, its amount, its filter and the activation of the cost-allocation tags are managed in the owner's private repository for account-wide resources, not in this stack; `infra/silver/budget.tf` only records that they left its state. | Read the bill by service in the Billing console; the run lines show whether runs grew longer. |
 | `vlc-housing-silver-unknown-feature-patterns` | A run found a feature wording that is not in the registry. | Read `feature_pattern` for rows with a null `target` and add them to `src/silver/feature_patterns.py` (see [`feature_pattern`](#feature_pattern)). The alarm clears with the first run after the image with the new registry is deployed; runs with nothing pending leave its state unchanged. |
 
 ### Run telemetry
