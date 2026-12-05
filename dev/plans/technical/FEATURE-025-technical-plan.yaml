@@ -113,7 +113,7 @@ technical_plan:
     - id: "1.2"
       title: "The budget leaves the stack"
       description: "budget.tf becomes two removed blocks; the two budget variables are deleted."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.5
       depends_on: ["1.1"]
