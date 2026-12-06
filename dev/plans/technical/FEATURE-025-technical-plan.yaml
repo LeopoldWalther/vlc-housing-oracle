@@ -1,0 +1,257 @@
+# Technical plan for FEATURE-025 — One AWS tag convention, and the budget leaves the Silver stack.
+# Emitted by the reviewer with the approval of 2026-12-05. It carries correction M1 of the review.
+# Task statuses here are the source of truth for progress.
+
+technical_plan:
+  metadata:
+    for_feature: "FEATURE-025"
+    created_by: "reviewer_agent"
+    created_at: "2026-12-05"
+    version: "1.0"
+    total_tasks: 4
+    estimated_hours: "2.5"
+    risk_level: "low"
+    critical_path: ["1.1", "1.2", "1.3", "2.1"]
+    feature_plan: "dev/plans/FEATURE-025-tag-convention.md"
+    reviewed_plan: "dev/reviews/REVIEW-FEATURE-025.md"
+
+  validation:
+    required_checks:
+      - "python-lint-and-test"
+      - "terraform-validate"
+      - "workflow-consistency"
+    # No coverage threshold is configured.
+    min_coverage: null
+    baseline_commands:
+      - "pip install -r requirements.txt -r requirements-dev.txt"
+      - "python -m unittest discover -s tests -t . -v"
+      - "python dev/tools/check_leaks.py"
+      - "python dev/tools/validate_workflow.py"
+      - "ruff check src tests dev && ruff format --check src tests dev"
+    final_commands:
+      - "python -m unittest discover -s tests -t . -v"
+      - "python dev/tools/check_leaks.py"
+      - "python dev/tools/validate_workflow.py"
+      - "ruff check src tests dev && ruff format --check src tests dev"
+      - "terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+
+  conventions: |
+    - Default tags in infra/silver/providers.tf, exactly, in this order:
+        Project     = "vlc-housing"
+        Repository  = "LeopoldWalther/vlc-housing-oracle"
+        Environment = "prod"
+        ManagedBy   = "terraform"
+        Component   = "silver"
+      Literals, no variable. A comment above default_tags says they follow the owner's tag
+      convention of 2026-12-03 shared by every VLC repository, keys PascalCase and
+      case-sensitive, no other cost or ownership keys.
+    - infra/silver/budget.tf holds exactly two blocks, preceded by a comment that the budget and
+      the cost-allocation activations moved to the owner's private repository for account-wide
+      resources on 2026-12-05 and that the blocks only drop them from this state:
+        removed {
+          from = aws_budgets_budget.platform
+          lifecycle {
+            destroy = false
+          }
+        }
+        removed {
+          from = aws_ce_cost_allocation_tag.budget
+          lifecycle {
+            destroy = false
+          }
+        }
+    - variables.tf loses monthly_budget_usd and budget_tag_filters; alert_email stays
+      (alerts.tf:11).
+    - Tests read the .tf files as text with the existing block() and setting() helpers; a
+      removed block has no labels, so its test uses a regular expression over budget.tf.
+    - Tracked files never name the private account-wide repository (review M1).
+
+  tasks:
+    - id: "1.1"
+      title: "The convention's default tags"
+      description: "providers.tf carries exactly the five tags of the convention."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 0.5
+      depends_on: []
+      branch: "feature/tag-convention/1.1-default-tags"
+      commit_message: "feat(infra): the Silver stack follows the shared tag convention"
+      acceptance_criteria:
+        - "The provider's default_tags map holds exactly Project, Repository, Environment, ManagedBy and Component with the convention's values"
+        - "None of project, layer, managed_by appears in providers.tf"
+        - "terraform fmt -check and validate pass"
+      tdd:
+        red:
+          test_file: "tests/test_infra_silver.py"
+          change: "Class TestDefaultTags: parse the tags map out of providers.tf and compare it with the expected dict; assert the retired keys are absent."
+          command: "python -m unittest tests.test_infra_silver -v"
+          expected_failure: "AssertionError: the parsed map holds project, layer, managed_by instead of the five keys"
+        green:
+          change: "The five tags in infra/silver/providers.tf."
+          command: "python -m unittest tests.test_infra_silver -v"
+        refactor:
+          change: "The comment above default_tags; nothing else."
+          command: "python -m unittest discover -s tests -t . -v && ruff check src tests dev && ruff format --check src tests dev && terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+      validation_commands:
+        - "python -m unittest discover -s tests -t . -v"
+        - "terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+      allowed_files:
+        - "tests/test_infra_silver.py"
+        - "infra/silver/providers.tf"
+      forbidden_files:
+        - "infra/silver/*.tfvars"
+        - "src/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "tests/test_infra_silver.py"
+        - "infra/silver/providers.tf"
+
+    - id: "1.2"
+      title: "The budget leaves the stack"
+      description: "budget.tf becomes two removed blocks; the two budget variables are deleted."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 0.5
+      depends_on: ["1.1"]
+      branch: "feature/tag-convention/1.2-budget-removed"
+      commit_message: "feat(infra): hand the budget and its tag activations to the account-wide stack"
+      acceptance_criteria:
+        - "budget.tf holds a removed block with lifecycle destroy = false for aws_budgets_budget.platform and one for aws_ce_cost_allocation_tag.budget, and no resource block"
+        - "variables.tf declares neither monthly_budget_usd nor budget_tag_filters and still declares alert_email"
+        - "TestBudget's four tests are replaced by these; no other test changes"
+        - "terraform fmt -check and validate pass"
+      tdd:
+        red:
+          test_file: "tests/test_infra_silver.py"
+          change: "TestBudget becomes TestBudgetRemoved with the criteria above."
+          command: "python -m unittest tests.test_infra_silver -v"
+          expected_failure: "AssertionError: no removed block for aws_budgets_budget.platform in budget.tf"
+        green:
+          change: "Rewrite infra/silver/budget.tf; delete the two variables from infra/silver/variables.tf."
+          command: "python -m unittest tests.test_infra_silver -v"
+        refactor:
+          change: "The comment at the top of budget.tf as the conventions say."
+          command: "python -m unittest discover -s tests -t . -v && ruff check src tests dev && ruff format --check src tests dev && terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+      validation_commands:
+        - "python -m unittest discover -s tests -t . -v"
+        - "terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+      allowed_files:
+        - "tests/test_infra_silver.py"
+        - "infra/silver/budget.tf"
+        - "infra/silver/variables.tf"
+      forbidden_files:
+        - "infra/silver/*.tfvars"
+        - "src/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit before 2.1; after 2.1 the account-wide repository owns the budget"
+      files_to_create: []
+      files_to_modify:
+        - "tests/test_infra_silver.py"
+        - "infra/silver/budget.tf"
+        - "infra/silver/variables.tf"
+
+    - id: "1.3"
+      title: "Runbook"
+      description: "docs/silver-rebuild.md describes the tag convention and that the budget is owned elsewhere."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 0.5
+      depends_on: ["1.2"]
+      branch: "feature/tag-convention/1.3-runbook"
+      commit_message: "docs(silver): the tag convention and the budget's new owner"
+      acceptance_criteria:
+        - "The Tags bullet names the five tags and that tasks carry them"
+        - "The settings rows of monthly_budget_usd and budget_tag_filters and the Cost Explorer sentence are gone"
+        - "The budget row of the alarm table stays and says the budget, its amount and its filter are managed in the owner's private repository for account-wide resources, without naming it (review M1)"
+        - "The leak guard and the workflow validator pass"
+      tdd: null
+      validation_commands:
+        - "python dev/tools/check_leaks.py"
+        - "python dev/tools/validate_workflow.py"
+      allowed_files:
+        - "docs/silver-rebuild.md"
+      forbidden_files:
+        - "infra/**"
+        - "src/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "docs/silver-rebuild.md"
+
+    - id: "2.1"
+      title: "Deployment (operator, with approval)"
+      description: |
+        After the final pull request is merged. Needs the owner's explicit approval in chat,
+        upper bound $0 recurring. The operator deletes monthly_budget_usd and
+        budget_tag_filters from the git-ignored variables file and runs terraform plan. The plan
+        must show 0 to add and 0 to destroy, no replacement, the budget and both activations
+        only as "will no longer be managed by Terraform, but will not be destroyed", and
+        otherwise only tags and the deferred policy documents. Apply. Then: one resource's tags
+        and the next Silver task's tags (aws ecs describe-tasks --include TAGS) carry
+        Project=vlc-housing; a second plan shows no changes; the budget still exists. Tell the
+        account-wide repository (through the owner) that the stack carries the convention in
+        prod. Record counts only in the implementation note.
+      status: "not_started"
+      complexity: "low"
+      estimated_hours: 0.5
+      depends_on: ["1.3"]
+      branch: "feature/tag-convention/2.1-deployment-record"
+      commit_message: "docs(plans): FEATURE-025 deployment"
+      acceptance_criteria:
+        - "terraform plan showed 0 to add, 0 to destroy and the three removed addresses before the apply"
+        - "A Silver task started after the apply carries Project=vlc-housing"
+        - "The implementation note records counts only and does not name the private repository"
+      tdd: null
+      validation_commands:
+        - "python dev/tools/check_leaks.py"
+        - "python dev/tools/validate_workflow.py"
+      allowed_files:
+        - "dev/plans/implementations/FEATURE-025-tag-convention.md"
+      forbidden_files:
+        - "src/**"
+        - "tests/**"
+        - "infra/silver/*.tf"
+      can_run_parallel_with: []
+      reversible: false
+      rollback: "Revert providers.tf and apply; the budget is re-imported by its new owner, not here"
+      files_to_create:
+        - "dev/plans/implementations/FEATURE-025-tag-convention.md"
+      files_to_modify: []
+
+  git_workflow:
+    base_branch: "main"
+    integration_branch: "feature/tag-convention/integration"
+    task_branch_strategy: |
+      Create the integration branch from main and commit the feature plan, its README row, the
+      review and this file there first, in one docs commit. Task 1.1 starts from the integration
+      branch; 1.2 and 1.3 each start from it after their predecessor is merged. All three touch
+      test_infra_silver.py or follow its result, so none runs in parallel. Task 2.1 starts from
+      main after the final pull request is merged, with its own small pull request.
+    integration_strategy: |
+      Merge each verified task branch into the integration branch with --no-ff in the order
+      1.1, 1.2, 1.3, never rewriting history, and run validation.final_commands there. The final
+      pull request goes from the integration branch to main after task 1.3.
+    commit_strategy: "One focused commit per task, using the task's commit_message"
+    commit_message_format: "<type>(<scope>): <description>"
+    allowed_commit_types: ["feat", "fix", "test", "docs", "chore"]
+    push_policy: "Never push or open a PR without explicit user approval; GitHub-visible activity on weekdays only after 17:00 Europe/Berlin, on weekends at any time"
+    final_pr_title: "feat(infra): the shared tag convention, and the budget leaves the Silver stack"
+    final_pr_description: |
+      Implements FEATURE-025: the Silver stack's default tags follow the owner's convention
+      (Project, Repository, Environment, ManagedBy, Component), in place; the platform budget and
+      its cost-allocation activations leave this stack's state through removed blocks with
+      destroy = false, so nothing is destroyed. See dev/reviews/REVIEW-FEATURE-025.md (approved).
+
+  notes:
+    - "Never print, log or commit a real identifier, the acquisition stack's tag value, the budget amount or the private account-wide repository's name; infra/silver/*.tfvars are git-ignored and changed only by the operator in task 2.1."
+    - "No apply of infra/silver with the old budget.tf: it would reset the budget's filter, which its new owner has already changed."
+    - "Every AWS action needs the owner's explicit approval in chat with its upper bound."
+    - "Status-only workflow artifact updates are implicit administrative files, not implementation scope."

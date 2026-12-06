@@ -184,58 +184,52 @@ class TestTaskTags(unittest.TestCase):
         self.assertRegex(policy, self.TAG_ON_CREATE)
 
 
-class TestBudget(unittest.TestCase):
-    """One tag-filtered budget covers both repositories; its amount and tags stay untracked."""
+class TestBudgetRemoved(unittest.TestCase):
+    """The budget and its tag activations left for the account-wide stack, without a destroy."""
 
-    def test_one_monthly_cost_budget_filtered_by_the_tag_variable(self) -> None:
-        budget = block("budget.tf", 'resource "aws_budgets_budget" "platform"')
+    def test_both_resources_are_dropped_from_state_without_a_destroy(self) -> None:
+        budget_tf = (INFRA / "budget.tf").read_text(encoding="utf-8")
 
-        self.assertEqual('"${local.name}-platform"', setting(budget, "name"))
-        self.assertEqual('"COST"', setting(budget, "budget_type"))
-        self.assertEqual('"MONTHLY"', setting(budget, "time_unit"))
-        self.assertEqual('"USD"', setting(budget, "limit_unit"))
-        self.assertEqual("tostring(var.monthly_budget_usd)", setting(budget, "limit_amount"))
-        self.assertRegex(budget, r'cost_filter\s*\{\s*name\s*=\s*"TagKeyValue"')
-        self.assertIn(
-            'values = [for key, value in var.budget_tag_filters : format("user:%s$%s", key, value)]',
-            budget,
-        )
+        for address in ("aws_budgets_budget.platform", "aws_ce_cost_allocation_tag.budget"):
+            with self.subTest(address=address):
+                self.assertRegex(
+                    budget_tf,
+                    rf"removed\s*\{{\s*from\s*=\s*{re.escape(address)}\s*"
+                    r"lifecycle\s*\{\s*destroy\s*=\s*false\s*\}\s*\}",
+                )
+        self.assertNotRegex(budget_tf, r"(?m)^resource ")
 
-    def test_it_mails_at_80_percent_actual_and_100_percent_forecast(self) -> None:
-        budget = block("budget.tf", 'resource "aws_budgets_budget" "platform"')
-        notifications = re.findall(r"notification \{(.*?)\n  \}", budget, re.DOTALL)
+    def test_the_budget_variables_are_gone_and_the_alert_address_stays(self) -> None:
+        variables = (INFRA / "variables.tf").read_text(encoding="utf-8")
 
-        found = {(setting(n, "notification_type"), setting(n, "threshold")) for n in notifications}
-        self.assertEqual({('"ACTUAL"', "80"), ('"FORECASTED"', "100")}, found)
-        for notification in notifications:
-            self.assertEqual('"PERCENTAGE"', setting(notification, "threshold_type"))
-            self.assertEqual('"GREATER_THAN"', setting(notification, "comparison_operator"))
-            self.assertEqual(
-                "[var.alert_email]", setting(notification, "subscriber_email_addresses")
-            )
-
-    def test_each_filter_tag_is_activated_for_cost_allocation(self) -> None:
-        tag = block("budget.tf", 'resource "aws_ce_cost_allocation_tag" "budget"')
-
-        self.assertEqual("var.budget_tag_filters", setting(tag, "for_each"))
-        self.assertEqual("each.key", setting(tag, "tag_key"))
-        self.assertEqual('"Active"', setting(tag, "status"))
-
-    def test_the_amount_and_the_tags_have_no_default_and_are_validated(self) -> None:
         for name in ("monthly_budget_usd", "budget_tag_filters"):
             with self.subTest(name=name):
-                variable = block("variables.tf", f'variable "{name}"')
+                self.assertNotIn(f'variable "{name}"', variables)
+        self.assertIn('variable "alert_email"', variables)
 
-                self.assertNotRegex(variable, r"(?m)^\s*default\s*=")
-                self.assertIn("validation {", variable)
-        self.assertRegex(
-            block("variables.tf", 'variable "monthly_budget_usd"'),
-            r"condition\s*=\s*var\.monthly_budget_usd\s*>\s*0",
+
+class TestDefaultTags(unittest.TestCase):
+    """Every resource carries the owner's tag convention, shared by every VLC repository."""
+
+    def test_the_provider_tags_follow_the_convention_and_nothing_else(self) -> None:
+        provider = block("providers.tf", 'provider "aws"')
+        tags_map = re.search(r"default_tags\s*\{\s*tags\s*=\s*\{(.*?)\}", provider, re.DOTALL)
+        self.assertIsNotNone(tags_map, "no default_tags in providers.tf")
+
+        tags = dict(re.findall(r'^\s*(\w+)\s*=\s*"([^"]*)"', tags_map.group(1), re.MULTILINE))
+        self.assertEqual(
+            {
+                "Project": "vlc-housing",
+                "Repository": "LeopoldWalther/vlc-housing-oracle",
+                "Environment": "prod",
+                "ManagedBy": "terraform",
+                "Component": "silver",
+            },
+            tags,
         )
-        self.assertRegex(
-            block("variables.tf", 'variable "budget_tag_filters"'),
-            r"condition\s*=\s*length\(var\.budget_tag_filters\)\s*>\s*0",
-        )
+        for retired in ("project", "layer", "managed_by"):
+            with self.subTest(retired=retired):
+                self.assertNotRegex(provider, rf"(?m)^\s*{retired}\s*=")
 
 
 if __name__ == "__main__":

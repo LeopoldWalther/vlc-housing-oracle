@@ -31,6 +31,7 @@ speculative roadmap: add a row only when its top-level plan exists.
 | FEATURE-022 | [One declaration per Silver table, and `rebuild.py` cut into modules](FEATURE-022-table-registry.md) | 🔵 Planned | `feature/table-registry` | L (~18h) | Medium | architect |
 | FEATURE-023 | [A way past a refused commit, and a writer lease](FEATURE-023-refused-commit-quarantine.md) | 🔵 Planned | `feature/refused-commit-quarantine` | L (~16h) | Medium | architect |
 | FEATURE-024 | [Redaction r3, a residue count per run and the privacy record](FEATURE-024-redaction-r3.md) | 🔵 Planned | `feature/redaction-r3` | L (~14h) | Medium | architect |
+| FEATURE-025 | [One AWS tag convention, and the budget leaves the Silver stack](FEATURE-025-tag-convention.md) | 🟡 In progress | `feature/tag-convention` | S (~3h) | Medium | architect |
 
 **Status legend:** 🔵 Planned · 🟡 In progress · 🟢 Complete · 🔴 Blocked · ⚪ Superseded
 
