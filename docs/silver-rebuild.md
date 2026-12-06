@@ -585,6 +585,11 @@ new evaluation first.
   Terraform names it (`label_api_key_parameter`) and never reads its value. ECS reads it into the
   labeller's environment; it never enters a file, an argument, the Terraform state or a log.
 - Only the labeller's execution role may read the parameter.
+- Terraform does not tag it either: after creating it, the operator adds the tag convention
+  with `ManagedBy=manual` (`aws ssm add-tags-to-resource --resource-type Parameter
+  --resource-id <parameter> --tags Key=Project,Value=vlc-housing
+  Key=Repository,Value=LeopoldWalther/vlc-housing-oracle Key=Environment,Value=prod
+  Key=Component,Value=silver Key=ManagedBy,Value=manual`). Overwriting the value keeps them.
 - To replace it, create a new key in the Console's workspace, overwrite the parameter
   (`aws ssm put-parameter --name <parameter> --type SecureString --overwrite --value ...`, read
   from a prompt, never typed into a command line that the history keeps), and revoke the old
