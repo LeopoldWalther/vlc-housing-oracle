@@ -1,7 +1,7 @@
 # FEATURE-016 — Alarms for silence, a run-time limit and run telemetry
 
 **Status:** 🟡 In progress · **Effort:** M (~10h) · **Priority:** High
-**Branch root:** `feature/silence-alarms` · **Created:** 2026-11-22 · **Updated:** 2026-11-23
+**Branch root:** `feature/silence-alarms` · **Created:** 2026-11-22 · **Updated:** 2026-12-07
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-016.md`).
 > Implemented by `implementer` from `dev/plans/technical/FEATURE-016-technical-plan.yaml`.
@@ -211,7 +211,7 @@ claim below was checked against the code on that day.
     tolerate six hours and two days of a disabled mapping) and "Turning it off" (the heartbeat
     mails once). `docs/architecture.html` lines 1174 and 1219 say what is now true. Validation:
     `python dev/tools/check_leaks.py`, `python dev/tools/validate_workflow.py`, the test suite.
-- [ ] **4.2 Deployment (operator, needs the owner's approval).** Read the price pages for
+- [x] **4.2 Deployment (operator, needs the owner's approval).** Read the price pages for
     alarms and budgets. Set `silver_image` to the merged commit and plan: expect new revisions of
     both
     task definitions (the labeller shares the image) with the references to them, two changed
@@ -332,3 +332,6 @@ claim below was checked against the code on that day.
     `os._exit`; the feature starts after FEATURE-015 and a refusal exits 3; the free ten alarms
     are used, so the queue-age alarm costs $0.10 a month. Owner decisions: end a queued run at
     1,800 s; keep the queue-age alarm. The budget's amount is set at deployment.
+- **2026-12-01** — Deployed with the owner's approval (task 4.2); the first run line followed on
+    2026-12-02. The budget and its tag activations left this stack with FEATURE-025 on
+    2026-12-06. Recorded in `dev/plans/implementations/FEATURE-016-silence-alarms.md`.
