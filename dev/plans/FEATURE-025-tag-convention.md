@@ -1,7 +1,7 @@
 # FEATURE-025 — One AWS tag convention, and the budget leaves the Silver stack
 
-**Status:** 🟡 In progress · **Effort:** S (~3h) · **Priority:** Medium
-**Branch root:** `feature/tag-convention` · **Created:** 2026-12-03 · **Updated:** 2026-12-05
+**Status:** 🟢 Complete · **Effort:** S (~3h) · **Priority:** Medium
+**Branch root:** `feature/tag-convention` · **Created:** 2026-12-03 · **Updated:** 2026-12-07
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-025.md`).
 > Implemented by `implementer` from `dev/plans/technical/FEATURE-025-technical-plan.yaml`.
@@ -110,23 +110,23 @@ account-wide resources without being destroyed on the way.
 
 ### Phase 1 — The code
 
-- [ ] **1.1 The convention's default tags.** RED: a test reads the provider block and expects
+- [x] **1.1 The convention's default tags.** RED: a test reads the provider block and expects
     exactly the five keys with their values and none of `project`, `layer`, `managed_by`; it
     fails on today's tags. GREEN: change `providers.tf`. REFACTOR: a comment names the
     convention and that its keys are case-sensitive; `terraform fmt -check` and `validate`.
-- [ ] **1.2 The budget leaves the stack.** RED: `TestBudget` becomes a test that `budget.tf`
+- [x] **1.2 The budget leaves the stack.** RED: `TestBudget` becomes a test that `budget.tf`
     holds a `removed` block with `destroy = false` for each of the two resources, no
     `resource` block, and that `variables.tf` declares neither budget variable; it fails on
     today's `budget.tf`. GREEN: rewrite `budget.tf`, delete the two variables. REFACTOR:
     `terraform validate`.
-- [ ] **1.3 Documentation.** `docs/silver-rebuild.md`: the tag convention in the Tags bullet;
+- [x] **1.3 Documentation.** `docs/silver-rebuild.md`: the tag convention in the Tags bullet;
     the two settings rows, the Cost Explorer sentence and the budget row of the alarm table
     removed, with one line naming the account-wide repository as the budget's owner; the
     architecture page if it names the budget. Validation: leak guard and workflow validator.
 
 ### Phase 2 — Deployment (operator, with approval)
 
-- [ ] **2.1 Apply.** Delete the two budget variables from the git-ignored file, run
+- [x] **2.1 Apply.** Delete the two budget variables from the git-ignored file, run
     `terraform plan`, check it shows no add, no destroy and no replace, only tag changes, the
     deferred policies and the two `removed` addresses; apply with approval; check one
     resource's tags and that the next Silver task carries `Project=vlc-housing`
@@ -182,16 +182,16 @@ $0.02 a plan saved.
 
 ## Success criteria
 
-- [ ] Every resource of the stack carries exactly `Project`, `Repository`, `Environment`,
+- [x] Every resource of the stack carries exactly `Project`, `Repository`, `Environment`,
     `ManagedBy` and `Component` with the convention's values; the plan of 2.1 replaced and
     destroyed nothing
-- [ ] A Silver task started after 2.1 carries `Project=vlc-housing`
-- [ ] The budget and both activations still exist after 2.1, and this stack's state holds
+- [x] A Silver task started after 2.1 carries `Project=vlc-housing`
+- [x] The budget and both activations still exist after 2.1, and this stack's state holds
     neither
-- [ ] Every behavior was implemented test-first and focused plus affected suites pass
-- [ ] Configured lint, format, infrastructure, leak and workflow checks pass
-- [ ] The runbook describes the convention and where the budget lives
-- [ ] No speculative scope, secrets, personal data, or generated clutter is introduced
+- [x] Every behavior was implemented test-first and focused plus affected suites pass
+- [x] Configured lint, format, infrastructure, leak and workflow checks pass
+- [x] The runbook describes the convention and where the budget lives
+- [x] No speculative scope, secrets, personal data, or generated clutter is introduced
 
 ## Open questions & risks
 
@@ -210,3 +210,7 @@ $0.02 a plan saved.
     cost-allocation activations move there instead of being reshaped here.
 - **2026-12-05** — Handoff from the account-wide repository: this stack removes first, its four
     imports follow.
+- **2026-12-06** — Implemented and merged; applied to prod with no destroy, the budget and the
+    activations dropped from state; the API key's parameter tagged by hand.
+- **2026-12-07** — The first readable Silver task after the apply carries `Project=vlc-housing`.
+    Complete; see `dev/plans/implementations/FEATURE-025-tag-convention.md`.
