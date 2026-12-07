@@ -199,7 +199,7 @@ technical_plan:
         Project=vlc-housing; a second plan shows no changes; the budget still exists. Tell the
         account-wide repository (through the owner) that the stack carries the convention in
         prod. Record counts only in the implementation note.
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.5
       depends_on: ["1.3"]
