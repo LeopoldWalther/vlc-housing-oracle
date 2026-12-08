@@ -604,7 +604,7 @@ technical_plan:
         line is in the log, the query returns it, the heartbeat is OK, and the run's task carries
         the project tag (aws ecs describe-tasks --include TAGS). Record in the implementation
         note: the image's commit, the plan's counts, the run's line without identifiers.
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.75
       depends_on: ["4.1"]
