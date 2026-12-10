@@ -304,7 +304,11 @@ def process_landing(
     sections = (
         None if census_sections is None else read_census_sections(connection, census_sections)
     )
-    answers = None if text_labels is None else stored_answers(connection, text_labels)
+    answers = (
+        None
+        if text_labels is None
+        else stored_answers(connection, text_labels, SERVED_LABEL_VERSION)
+    )
 
     known = {run_id: run.observed_dates for run_id, run in ingested.items()}
     known |= {commit.run_id: commit.observed_dates for commit in todo}
