@@ -27,7 +27,7 @@ from pyiceberg.catalog import Catalog, load_catalog
 from pyiceberg.expressions import In
 
 from src.contracts import landing_v3_sha256
-from src.enrichment.prompt import LABEL_VERSION
+from src.enrichment.prompt import SERVED_LABEL_VERSION
 from src.enrichment.text_labels import StoredAnswerError, stored_answers
 from src.silver.affected import ListingKey, affected_listings
 from src.silver.commits import LandingCommit, days_of, parse_commit, pending, runs_for
@@ -767,11 +767,12 @@ def listing_text_labels(
 
     ``listing`` needs ``TEXT_LABEL_LISTING_COLUMNS``, ``listing_text`` ``TEXT_LABEL_TEXT_COLUMNS``
     and ``answers`` the stored answers' text_sha256, label_version, model_id, renovation_state,
-    is_auction and labeled_at. All three are registered under names of this rule and removed
+    is_auction and labeled_at. Only answers of ``SERVED_LABEL_VERSION`` are joined, not of the
+    version the labeller writes, so a new label version never empties the table. All three are registered under names of this rule and removed
     again, so no ``silver_<table>`` of the session is replaced.
     """
     _prepare(connection)
-    connection.execute("SET VARIABLE label_version = ?", [LABEL_VERSION])
+    connection.execute("SET VARIABLE label_version = ?", [SERVED_LABEL_VERSION])
     inputs = {
         "text_label_listing": listing.select(list(TEXT_LABEL_LISTING_COLUMNS)),
         "text_label_text": listing_text.select(list(TEXT_LABEL_TEXT_COLUMNS)),
