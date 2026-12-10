@@ -1,6 +1,6 @@
 # FEATURE-017 — Labeller run safety: a served version, one run at a time, stable answers
 
-**Status:** 🔵 Planned · **Effort:** M (~10h) · **Priority:** High
+**Status:** 🟡 In progress · **Effort:** M (~10h) · **Priority:** High
 **Branch root:** `feature/labeller-run-safety` · **Created:** 2026-11-22 · **Updated:** 2026-12-10
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-017.md`).

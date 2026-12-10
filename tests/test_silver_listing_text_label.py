@@ -3,6 +3,7 @@
 import hashlib
 import unittest
 from datetime import UTC, datetime
+from unittest import mock
 
 import duckdb
 import pyarrow as pa
@@ -147,6 +148,22 @@ class ListingTextLabelTest(unittest.TestCase):
 
         self.assertEqual(
             (rows["1"]["renovation_state"], rows["1"]["labeled_at"]), ("original", LATE)
+        )
+
+    def test_silver_serves_the_served_version_not_the_one_the_labeller_writes(self) -> None:
+        with mock.patch("src.silver.rebuild.SERVED_LABEL_VERSION", "tl2"):
+            rows = self.rows(
+                listing(("1", "sale")),
+                listing_text(("1", "Piso.")),
+                answers(
+                    answer("Piso.", "original", version="tl2"),
+                    answer("Piso.", "renovated", version=LABEL_VERSION),
+                ),
+            )
+
+        self.assertNotEqual(LABEL_VERSION, "tl2")
+        self.assertEqual(
+            (rows["1"]["renovation_state"], rows["1"]["label_version"]), ("original", "tl2")
         )
 
     def test_two_listings_with_one_description_carry_the_same_answer(self) -> None:

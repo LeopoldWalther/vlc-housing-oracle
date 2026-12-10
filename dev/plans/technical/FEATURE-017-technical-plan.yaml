@@ -57,7 +57,7 @@ technical_plan:
     - id: "1.1"
       title: "Served label version"
       description: "Silver joins SERVED_LABEL_VERSION; the labeller keeps writing LABEL_VERSION."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.5
       depends_on: []
