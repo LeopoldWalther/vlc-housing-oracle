@@ -282,7 +282,7 @@ class CollectBatchesTest(unittest.TestCase):
 
         return collect_batches(open_batches, fake, write_part=write_part), parts
 
-    def test_two_valid_answers_and_one_invalid_give_one_part_of_two_rows(self) -> None:
+    def test_two_valid_answers_and_one_invalid_give_one_part_of_three_rows(self) -> None:
         fake = FakeBatches(
             {"b1": ended()},
             {
@@ -312,8 +312,21 @@ class CollectBatchesTest(unittest.TestCase):
         )
         part = parts["b1"]
         self.assertEqual(part.schema, ANSWER_SCHEMA_ARROW)
-        self.assertEqual(part.column("text_sha256").to_pylist(), sorted([h("b"), h("c")]))
+        self.assertEqual(part.column("text_sha256").to_pylist(), sorted([h("a"), h("b"), h("c")]))
         by_hash = {row["text_sha256"]: row for row in part.to_pylist()}
+        self.assertEqual(
+            {key: by_hash[h("a")][key] for key in ANSWER_SCHEMA_ARROW.names},
+            {
+                "text_sha256": h("a"),
+                "label_version": LABEL_VERSION,
+                "model_id": "model-a",
+                "renovation_state": None,
+                "is_auction": None,
+                "labeled_at": ENDED_AT,
+                "input_tokens": 100,
+                "output_tokens": 10,
+            },
+        )
         self.assertEqual(
             by_hash[h("c")],
             {
@@ -708,6 +721,27 @@ class TextLabelCommandTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(list(self.fake.submitted.values())[1], [texts[0]])
         self.assertEqual(self.report(output)["errored requests"], 1)
+
+    def test_an_invalid_answer_is_stored_and_its_text_not_sent_again(self) -> None:
+        self.run_main()
+        ((batch_id, texts),) = self.fake.submitted.items()
+        self.fake.end(batch_id)
+        invalid = self.fake.ended_answers[batch_id][0]
+        self.fake.ended_answers[batch_id][0] = BatchAnswer(
+            invalid.text_sha256, "succeeded", LabelResult(None, 120, 12)
+        )
+
+        code, output, _ = self.run_main()
+
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.fake.submitted), 1)
+        report = self.report(output)
+        self.assertEqual(
+            (report["invalid answers"], report["labelled"], report["pending"]),
+            (1, len(texts) - 1, 0),
+        )
+        stored = stored_answers(duckdb.connect(), str(self.labels), LABEL_VERSION)
+        self.assertEqual(stored.num_rows, len(texts))
 
     def test_a_cap_leaves_the_rest_for_the_next_run(self) -> None:
         code, output, _ = self.run_main(max_texts=1)
