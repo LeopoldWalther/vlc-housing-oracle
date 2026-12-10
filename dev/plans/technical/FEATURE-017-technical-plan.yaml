@@ -356,7 +356,7 @@ technical_plan:
     - id: "3.2"
       title: "Infrastructure"
       description: "Rule, target and starter role go; the consumer gets the labeller; writes need the header."
-      status: "not_started"
+      status: "done"
       complexity: "medium"
       estimated_hours: 1.25
       depends_on: ["3.1"]
