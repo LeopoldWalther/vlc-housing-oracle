@@ -314,7 +314,7 @@ technical_plan:
     - id: "3.1"
       title: "The consumer starts the labeller"
       description: "After a Silver exit 0 the consumer starts one labeller unless one runs."
-      status: "not_started"
+      status: "done"
       complexity: "medium"
       estimated_hours: 1.25
       depends_on: ["2.3"]

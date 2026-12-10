@@ -9,6 +9,12 @@ A failed task (exit code 1, or one that never ran) raises, so the batch is redel
 retried until the queue moves it to the dead-letter queue. A refused run (exit code 3) returns:
 its input or its tables are wrong, so a retry would be refused again; its alarm mails once.
 
+After a successful run (exit code 0) the consumer starts the labeller, unless one is listed as
+running, and does not wait for it. The same single message group makes this list-then-start
+race-free: no other invocation can start a labeller between the list and the start. A labeller
+that cannot be started raises, so the batch is redelivered: Silver then finds nothing pending
+and the start is tried again.
+
 Packaged as a plain zip: the standard library and boto3 (provided by the Lambda runtime) only.
 """
 
@@ -30,7 +36,7 @@ LOGGER = logging.getLogger(__name__)
 
 
 class TaskFailed(Exception):
-    """The Silver task stopped with a non-zero exit code, or never started."""
+    """The Silver task stopped with a non-zero exit code, or a task could not be started."""
 
 
 class TaskStillRunning(Exception):
@@ -45,6 +51,9 @@ class ConsumerConfig:
     subnets: tuple[str, ...]
     security_group: str
     assign_public_ip: str
+    # Empty while the labeller is disabled: then no labeller is started.
+    labeller_task_definition: str = ""
+    labeller_task_family: str = ""
 
     @classmethod
     def from_environ(cls, environ: Mapping[str, str]) -> "ConsumerConfig":
@@ -55,6 +64,8 @@ class ConsumerConfig:
             subnets=tuple(s for s in environ["SILVER_SUBNETS"].split(",") if s),
             security_group=environ["SILVER_SECURITY_GROUP"],
             assign_public_ip=environ.get("SILVER_ASSIGN_PUBLIC_IP", "ENABLED"),
+            labeller_task_definition=environ.get("LABELLER_TASK_DEFINITION", ""),
+            labeller_task_family=environ.get("LABELLER_TASK_FAMILY", ""),
         )
 
 
@@ -66,35 +77,50 @@ def handler(
     environ: Mapping[str, str] | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> dict:
-    """Adopt the running Silver task or start one, wait for it, and fail loudly unless it succeeds."""
+    """Adopt the running Silver task or start one, wait for it, and fail loudly unless it succeeds.
+
+    After a success, start one labeller unless one runs; the result names it, or holds None.
+    """
     config = ConsumerConfig.from_environ(os.environ if environ is None else environ)
     if ecs is None:
         import boto3
 
         ecs = boto3.client("ecs")
-    task_arn = _running_task(ecs, config) or _start_task(ecs, config)
+    task_arn = _running_task(ecs, config, config.task_family) or _start_task(
+        ecs, config, config.task_definition, "Silver"
+    )
     while True:
         task = ecs.describe_tasks(cluster=config.cluster, tasks=[task_arn])["tasks"][0]
         if task["lastStatus"] == "STOPPED":
-            return _outcome(task_arn, task)
+            outcome = _outcome(task_arn, task)
+            labeller = _start_labeller(ecs, config) if outcome["exit_code"] == 0 else None
+            return outcome | {"labeller_task": labeller}
         if context.get_remaining_time_in_millis() < DEADLINE_MARGIN_MS:
             raise TaskStillRunning(f"{task_arn} still runs at the Lambda deadline")
         sleep(POLL_SECONDS)
 
 
-def _running_task(ecs, config: ConsumerConfig) -> str | None:
+def _start_labeller(ecs, config: ConsumerConfig) -> str | None:
+    if not (config.labeller_task_definition and config.labeller_task_family):
+        return None
+    if _running_task(ecs, config, config.labeller_task_family):
+        return None
+    return _start_task(ecs, config, config.labeller_task_definition, "labeller")
+
+
+def _running_task(ecs, config: ConsumerConfig, family: str) -> str | None:
     # desiredStatus RUNNING includes tasks still being provisioned, so a task this consumer just
     # started in a timed-out invocation is found too.
-    arns = ecs.list_tasks(
-        cluster=config.cluster, family=config.task_family, desiredStatus="RUNNING"
-    )["taskArns"]
+    arns = ecs.list_tasks(cluster=config.cluster, family=family, desiredStatus="RUNNING")[
+        "taskArns"
+    ]
     return arns[0] if arns else None
 
 
-def _start_task(ecs, config: ConsumerConfig) -> str:
+def _start_task(ecs, config: ConsumerConfig, task_definition: str, name: str) -> str:
     response = ecs.run_task(
         cluster=config.cluster,
-        taskDefinition=config.task_definition,
+        taskDefinition=task_definition,
         launchType="FARGATE",
         count=1,
         startedBy="silver-queue-consumer",
@@ -110,7 +136,7 @@ def _start_task(ecs, config: ConsumerConfig) -> str:
         },
     )
     if response.get("failures") or not response.get("tasks"):
-        raise TaskFailed(f"RunTask started no task: {response.get('failures')}")
+        raise TaskFailed(f"RunTask started no {name} task: {response.get('failures')}")
     return response["tasks"][0]["taskArn"]
 
 
