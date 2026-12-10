@@ -662,7 +662,7 @@ class TextLabelCommandTest(unittest.TestCase):
             (report["batches collected"], report["labelled"], report["submitted"]),
             (1, len(texts), 0),
         )
-        stored = stored_answers(duckdb.connect(), str(self.labels))
+        stored = stored_answers(duckdb.connect(), str(self.labels), LABEL_VERSION)
         self.assertEqual(stored.num_rows, len(texts))
         before = self.files()
 
@@ -719,8 +719,31 @@ class TextLabelCommandTest(unittest.TestCase):
                 location.parent.mkdir(parents=True, exist_ok=True)
                 if location.name == "empty":
                     location.mkdir()
-                stored = stored_answers(connection, str(location))
+                stored = stored_answers(connection, str(location), LABEL_VERSION)
                 self.assertEqual((stored.num_rows, stored.schema), (0, ANSWER_SCHEMA_ARROW))
+
+    def test_stored_answers_reads_only_the_given_version(self) -> None:
+        row = {
+            "text_sha256": sha("x"),
+            "label_version": LABEL_VERSION,
+            "model_id": "model-a",
+            "renovation_state": "original",
+            "is_auction": False,
+            "labeled_at": ENDED_AT,
+            "input_tokens": 1,
+            "output_tokens": 1,
+        }
+        for version, table in (
+            (LABEL_VERSION, pa.Table.from_pylist([row], schema=ANSWER_SCHEMA_ARROW)),
+            ("tl2", ANSWER_SCHEMA_ARROW.empty_table().drop_columns(["model_id"])),
+        ):
+            part = self.labels / f"label_version={version}" / "run=msgbatch_x" / "part-0.parquet"
+            part.parent.mkdir(parents=True)
+            pq.write_table(table, part)
+
+        stored = stored_answers(duckdb.connect(), str(self.labels), LABEL_VERSION)
+
+        self.assertEqual(stored.to_pylist(), [row])
 
     def test_a_part_without_a_column_exits_1_naming_the_part_and_the_column(self) -> None:
         part = self.labels / f"label_version={LABEL_VERSION}" / "run=msgbatch_x" / "part-0.parquet"

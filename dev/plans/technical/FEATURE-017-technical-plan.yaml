@@ -100,7 +100,7 @@ technical_plan:
     - id: "1.2"
       title: "One version read"
       description: "stored_answers lists only the directory of the version it is given."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.75
       depends_on: ["1.1"]

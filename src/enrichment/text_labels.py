@@ -277,12 +277,18 @@ def _parquet_files(filesystem: fs.FileSystem, base: str) -> list[str]:
     )
 
 
-def stored_answers(connection: duckdb.DuckDBPyConnection, labels: str) -> pa.Table:
-    """Every stored answer under ``labels``, of every label version, in ``ANSWER_SCHEMA_ARROW``."""
+def stored_answers(
+    connection: duckdb.DuckDBPyConnection, labels: str, label_version: str
+) -> pa.Table:
+    """The stored answers of ``label_version`` under ``labels``, in ``ANSWER_SCHEMA_ARROW``.
+
+    Only ``<labels>/label_version=<label_version>/`` is read, so a part of another version, whose
+    schema may differ, neither fails nor slows the read.
+    """
     filesystem, base = _filesystem(labels)
     prefix = "s3://" if labels.startswith("s3://") else ""
     tables = [ANSWER_SCHEMA_ARROW.empty_table()]
-    for path in _parquet_files(filesystem, base):
+    for path in _parquet_files(filesystem, f"{base}/label_version={label_version}"):
         part = connection.execute("SELECT * FROM read_parquet(?)", [prefix + path]).to_arrow_table()
         for name in ANSWER_SCHEMA_ARROW.names:
             if name not in part.column_names:
@@ -405,7 +411,9 @@ def main(
         if any(location.startswith("s3://") for location in (arguments.labels, arguments.batches)):
             _read_s3_through_duckdb(connection)
         try:
-            check_model(stored_answers(connection, arguments.labels), arguments.model_id)
+            check_model(
+                stored_answers(connection, arguments.labels, LABEL_VERSION), arguments.model_id
+            )
             collected = collect_batches(
                 open_batches(arguments.labels, arguments.batches),
                 batches,
@@ -419,7 +427,7 @@ def main(
                     "listing_text",
                     ("source", "source_listing_id", "description"),
                 ),
-                stored_answers(connection, arguments.labels),
+                stored_answers(connection, arguments.labels, LABEL_VERSION),
                 _open_texts(open_batches(arguments.labels, arguments.batches)),
             )
         except (LabelVersionError, StoredAnswerError, BatchResultError) as error:
