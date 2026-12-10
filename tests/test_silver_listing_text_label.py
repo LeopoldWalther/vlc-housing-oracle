@@ -1,4 +1,4 @@
-"""listing_text_label: Silver's text rows joined to the newest stored answer of the label version."""
+"""listing_text_label: Silver's text rows joined to the first valid answer of the served version."""
 
 import hashlib
 import unittest
@@ -136,7 +136,7 @@ class ListingTextLabelTest(unittest.TestCase):
 
         self.assertEqual((rows["1"], rows["2"]), (NULLS, NULLS))
 
-    def test_the_newer_of_two_answers_wins(self) -> None:
+    def test_the_older_of_two_valid_answers_wins(self) -> None:
         rows = self.rows(
             listing(("1", "sale")),
             listing_text(("1", "Piso.")),
@@ -147,7 +147,33 @@ class ListingTextLabelTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            (rows["1"]["renovation_state"], rows["1"]["labeled_at"]), ("original", LATE)
+            (rows["1"]["renovation_state"], rows["1"]["labeled_at"]), ("renovated", EARLY)
+        )
+
+    def test_two_answers_at_one_time_give_the_same_row_in_either_order(self) -> None:
+        first = answer("Piso.", "original", True)
+        second = answer("Piso.", "renovated", False)
+        served = [
+            self.rows(listing(("1", "sale")), listing_text(("1", "Piso.")), answers(*pair))["1"]
+            for pair in ((first, second), (second, first))
+        ]
+
+        self.assertEqual(served[0], served[1])
+        self.assertEqual(served[0]["renovation_state"], "original")
+
+    def test_an_answer_without_labels_alone_gives_nulls_and_yields_to_a_valid_one(self) -> None:
+        invalid = answer("Piso.", labeled_at=EARLY) | {"renovation_state": None, "is_auction": None}
+        alone = self.rows(listing(("1", "sale")), listing_text(("1", "Piso.")), answers(invalid))
+        with_valid = self.rows(
+            listing(("1", "sale")),
+            listing_text(("1", "Piso.")),
+            answers(invalid, answer("Piso.", "needs_renovation", labeled_at=LATE)),
+        )
+
+        self.assertEqual(alone["1"], NULLS)
+        self.assertEqual(
+            (with_valid["1"]["renovation_state"], with_valid["1"]["labeled_at"]),
+            ("needs_renovation", LATE),
         )
 
     def test_silver_serves_the_served_version_not_the_one_the_labeller_writes(self) -> None:
