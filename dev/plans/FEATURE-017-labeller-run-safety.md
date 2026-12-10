@@ -267,3 +267,6 @@ the same way ever after.
     carries the definition's tags, infrastructure tests join `tests/test_infra_silver.py`, the
     dead-letter alarm names a failed labeller start; the condition key `s3:if-none-match` on
     `PutObject` is confirmed in AWS's service reference.
+- **2026-12-10** — Tasks 1.1 to 4.1 implemented on `feature/labeller-run-safety/integration`,
+    one TDD commit each, merged with `--no-ff`. Tasks 4.2 (apply, after the FEATURE-016 silence
+    drill) and 4.3 (first batch of one text) are the operator's, each with the owner's approval.

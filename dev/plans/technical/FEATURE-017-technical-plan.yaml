@@ -409,7 +409,7 @@ technical_plan:
     - id: "4.1"
       title: "Documentation"
       description: "ADR amendment, runbook, README, architecture page, progress notes."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 1
       depends_on: ["3.2"]

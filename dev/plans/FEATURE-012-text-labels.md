@@ -510,3 +510,7 @@ November 2026. Task 1.6 replaces the estimate with measured tokens.
     value passes the gate in every run, with precision 0.99 to 1.00. The user chose Claude
     Haiku 5.5 for `tl3`, at about $0.11 per 1,000 texts in a batch; the backlog costs about
     $1.70. The gate is closed; phase 2 can start.
+- **2026-12-10** — FEATURE-017 changes the labeller this feature's task 4.3 deploys: Silver serves
+    `SERVED_LABEL_VERSION`, invalid answers are stored, parts and records are written once, text of
+    another redaction version is refused, and the Silver queue's consumer starts the labeller
+    instead of an event rule. Task 4.3 runs on that code, after FEATURE-017 is applied.
