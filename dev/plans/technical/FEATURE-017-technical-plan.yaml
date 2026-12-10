@@ -272,7 +272,7 @@ technical_plan:
     - id: "2.3"
       title: "Conditional writes"
       description: "Parts and records are written once: IfNoneMatch on S3, exclusive creation locally."
-      status: "not_started"
+      status: "done"
       complexity: "medium"
       estimated_hours: 1.5
       depends_on: ["2.2"]

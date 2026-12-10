@@ -14,6 +14,7 @@ from unittest import mock
 import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
+from botocore.exceptions import ClientError
 from pyiceberg.catalog.sql import SqlCatalog
 
 from src.enrichment.batches import BatchAnswer, BatchState
@@ -32,7 +33,9 @@ from src.enrichment.text_labels import (
     check_redaction,
     collect_batches,
     main,
+    part_writer,
     pending_texts,
+    record_writer,
     stored_answers,
     submit_pending,
 )
@@ -418,6 +421,94 @@ class CollectBatchesTest(unittest.TestCase):
 
         self.assertEqual(order, ["b1", "b2"])
 
+    def test_a_batch_whose_part_exists_was_collected_by_another_run_and_counts_nothing(
+        self,
+    ) -> None:
+        fake = FakeBatches({"b1": ended()}, {"b1": [succeeded("a", TextLabel("original", False))]})
+
+        def write_part(batch_id: str, table: pa.Table) -> None:
+            raise FileExistsError(f"run={batch_id}/part-0.parquet exists")
+
+        report = collect_batches([record("b1", "a")], fake, write_part=write_part)
+
+        self.assertEqual(report, CollectReport())
+
+
+class FakeWriteOnceS3:
+    """Keeps put objects by bucket and key; a second put of a key fails as S3's IfNoneMatch does."""
+
+    def __init__(self) -> None:
+        self.objects: dict[tuple[str, str], bytes] = {}
+        self.calls: list[dict] = []
+
+    def put_object(self, Bucket: str, Key: str, Body: bytes, IfNoneMatch: str):  # noqa: N803 - boto3's spelling
+        self.calls.append({"Bucket": Bucket, "Key": Key, "IfNoneMatch": IfNoneMatch})
+        if (Bucket, Key) in self.objects:
+            raise ClientError(
+                {
+                    "Error": {
+                        "Code": "PreconditionFailed",
+                        "Message": "At least one of the pre-conditions you specified did not hold",
+                    }
+                },
+                "PutObject",
+            )
+        self.objects[(Bucket, Key)] = bytes(Body)
+
+
+class WriteOnceTest(unittest.TestCase):
+    def table(self) -> pa.Table:
+        return pa.Table.from_pylist(
+            [
+                {
+                    "text_sha256": h("a"),
+                    "label_version": LABEL_VERSION,
+                    "model_id": "model-a",
+                    "batch_id": "b1",
+                    "submitted_at": NOW,
+                }
+            ],
+            schema=BATCH_RECORD_SCHEMA_ARROW,
+        )
+
+    def test_an_s3_part_is_one_put_only_if_absent_and_a_second_is_refused(self) -> None:
+        s3 = FakeWriteOnceS3()
+        write = part_writer("s3://syn-bucket/labels", s3=s3)
+
+        write("b1", self.table())
+
+        key = f"labels/label_version={LABEL_VERSION}/run=b1/part-0.parquet"
+        self.assertEqual(s3.calls, [{"Bucket": "syn-bucket", "Key": key, "IfNoneMatch": "*"}])
+        written = pq.read_table(pa.BufferReader(s3.objects[("syn-bucket", key)]))
+        self.assertTrue(written.equals(self.table()))
+        with self.assertRaises(FileExistsError) as raised:
+            write("b1", self.table())
+        self.assertIn("run=b1/part-0.parquet", str(raised.exception))
+
+    def test_an_s3_record_goes_to_the_records_layout(self) -> None:
+        s3 = FakeWriteOnceS3()
+
+        record_writer("s3://syn-bucket/batches/", s3=s3)("b1", self.table())
+
+        self.assertEqual(
+            list(s3.objects),
+            [("syn-bucket", f"batches/label_version={LABEL_VERSION}/batch=b1/record.parquet")],
+        )
+
+    def test_a_second_local_write_of_one_object_is_refused(self) -> None:
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        write = record_writer(str(directory / "batches"))
+        write("b1", self.table())
+        path = (
+            directory / "batches" / f"label_version={LABEL_VERSION}" / "batch=b1" / "record.parquet"
+        )
+        before = path.read_bytes()
+
+        with self.assertRaises(FileExistsError):
+            write("b1", self.table().slice(0, 0))
+        self.assertEqual(path.read_bytes(), before)
+        self.assertTrue(pq.read_table(path).equals(self.table()))
+
 
 def pending_table(count: int) -> pa.Table:
     names = [f"text {number:04d}" for number in range(count)]
@@ -742,6 +833,28 @@ class TextLabelCommandTest(unittest.TestCase):
         )
         stored = stored_answers(duckdb.connect(), str(self.labels), LABEL_VERSION)
         self.assertEqual(stored.num_rows, len(texts))
+
+    def test_a_record_that_exists_already_fails_the_run_after_the_submit(self) -> None:
+        taken = self.batches_dir / f"label_version={LABEL_VERSION}" / "batch=msgbatch_01"
+        taken.mkdir(parents=True)
+        row = {
+            "text_sha256": sha("x"),
+            "label_version": LABEL_VERSION,
+            "model_id": "model-a",
+            "batch_id": "msgbatch_01",
+            "submitted_at": NOW,
+        }
+        pq.write_table(
+            pa.Table.from_pylist([row], schema=BATCH_RECORD_SCHEMA_ARROW),
+            taken / "record.parquet",
+        )
+
+        code, _, error = self.run_main()
+
+        self.assertEqual(code, 1)
+        self.assertTrue(error.startswith("text labels failed: "), error)
+        self.assertIn("batch=msgbatch_01/record.parquet", error)
+        self.assertEqual(pq.read_table(taken / "record.parquet").num_rows, 1)
 
     def test_a_cap_leaves_the_rest_for_the_next_run(self) -> None:
         code, output, _ = self.run_main(max_texts=1)

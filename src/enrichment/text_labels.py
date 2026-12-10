@@ -16,10 +16,12 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Protocol
 
 import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
+from botocore.exceptions import ClientError
 from pyarrow import fs
 from pyiceberg.catalog import load_catalog
 
@@ -205,7 +207,10 @@ def collect_batches(
             raise BatchResultError(
                 f"batch {record.batch_id} answered for a text that its record does not hold"
             )
-        write_part(record.batch_id, _answer_part(record, answers, state.ended_at))
+        try:
+            write_part(record.batch_id, _answer_part(record, answers, state.ended_at))
+        except FileExistsError:
+            continue  # another run collected this batch; its counts are that run's
         report = _add(report, _counts(answers))
     return report
 
@@ -343,28 +348,62 @@ def open_batches(labels: str, batches: str) -> list[BatchRecord]:
     return records
 
 
-def _writer(location: str, directory: str, name: str) -> Callable[[str, pa.Table], None]:
-    filesystem, base = _filesystem(location)
+class S3Writes(Protocol):
+    """The one call of a boto3 S3 client that the writers use."""
 
+    def put_object(self, **request: object) -> object: ...
+
+
+def _parquet_bytes(table: pa.Table) -> bytes:
+    sink = pa.BufferOutputStream()
+    pq.write_table(table, sink)
+    return sink.getvalue().to_pybytes()
+
+
+def _writer(
+    location: str, directory: str, name: str, s3: S3Writes | None
+) -> Callable[[str, pa.Table], None]:
     def write(batch_id: str, table: pa.Table) -> None:
-        folder = f"{base}/label_version={LABEL_VERSION}/{directory}={batch_id}"
-        path = f"{folder}/{name}"
-        if filesystem.get_file_info(path).type != fs.FileType.NotFound:
-            raise FileExistsError(f"{directory}={batch_id}/{name} exists and is never replaced")
-        filesystem.create_dir(folder, recursive=True)
-        pq.write_table(table, path, filesystem=filesystem)
+        relative = f"label_version={LABEL_VERSION}/{directory}={batch_id}/{name}"
+        exists = FileExistsError(f"{directory}={batch_id}/{name} exists and is never replaced")
+        if location.startswith("s3://"):
+            if s3 is None:
+                raise ValueError(f"writing to {directory}= under s3:// needs an S3 client")
+            bucket, _, prefix = location.removeprefix("s3://").partition("/")
+            prefix = prefix.strip("/")
+            try:
+                # Only if absent: two runs can never both write one object, and the role refuses
+                # a write without this condition.
+                s3.put_object(
+                    Bucket=bucket,
+                    Key=f"{prefix}/{relative}" if prefix else relative,
+                    Body=_parquet_bytes(table),
+                    IfNoneMatch="*",
+                )
+            except ClientError as error:
+                if error.response.get("Error", {}).get("Code") == "PreconditionFailed":
+                    raise exists from error
+                raise
+            return
+        path = Path(location) / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with path.open("xb") as file:
+                file.write(_parquet_bytes(table))
+        except FileExistsError as error:
+            raise exists from error
 
     return write
 
 
-def part_writer(labels: str) -> Callable[[str, pa.Table], None]:
-    """The ``write_part`` of the answers' layout; it refuses to replace a part."""
-    return _writer(labels, "run", PART_NAME)
+def part_writer(labels: str, *, s3: S3Writes | None = None) -> Callable[[str, pa.Table], None]:
+    """The ``write_part`` of the answers' layout; it raises FileExistsError for an existing part."""
+    return _writer(labels, "run", PART_NAME, s3)
 
 
-def record_writer(batches: str) -> Callable[[str, pa.Table], None]:
-    """The ``write_record`` of the records' layout; it refuses to replace a record."""
-    return _writer(batches, "batch", RECORD_NAME)
+def record_writer(batches: str, *, s3: S3Writes | None = None) -> Callable[[str, pa.Table], None]:
+    """The ``write_record`` of the records' layout; it raises FileExistsError for an existing one."""
+    return _writer(batches, "batch", RECORD_NAME, s3)
 
 
 def _open_texts(records: Sequence[BatchRecord]) -> pa.Table:
@@ -430,9 +469,13 @@ def main(
 
         batches = ClaudeApiBatches(anthropic.Anthropic(max_retries=5), arguments.model_id)
 
+    s3 = None
     with duckdb.connect() as connection:
         if any(location.startswith("s3://") for location in (arguments.labels, arguments.batches)):
             _read_s3_through_duckdb(connection)
+            import boto3
+
+            s3 = boto3.client("s3")
         try:
             check_model(
                 stored_answers(connection, arguments.labels, LABEL_VERSION), arguments.model_id
@@ -440,7 +483,7 @@ def main(
             collected = collect_batches(
                 open_batches(arguments.labels, arguments.batches),
                 batches,
-                write_part=part_writer(arguments.labels),
+                write_part=part_writer(arguments.labels, s3=s3),
             )
             listing_text = _silver(
                 arguments.catalog,
@@ -463,14 +506,18 @@ def main(
         ) as error:
             print(f"text labels refused: {error}", file=sys.stderr)
             return 1
-    submitted = submit_pending(
-        pending,
-        batches,
-        model_id=arguments.model_id,
-        max_texts=arguments.max_texts,
-        write_record=record_writer(arguments.batches),
-        now=now,
-    )
+    try:
+        submitted = submit_pending(
+            pending,
+            batches,
+            model_id=arguments.model_id,
+            max_texts=arguments.max_texts,
+            write_record=record_writer(arguments.batches, s3=s3),
+            now=now,
+        )
+    except FileExistsError as error:
+        print(f"text labels failed: {error}", file=sys.stderr)
+        return 1
     _report(collected, submitted)
     if collected.failed_batches:
         print("text labels failed: a collected batch had no succeeded request", file=sys.stderr)
