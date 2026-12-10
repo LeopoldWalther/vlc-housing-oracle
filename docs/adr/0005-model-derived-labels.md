@@ -47,6 +47,17 @@ run would break both promises, and a backfill would pay for every text again.
     a later run, so an answer is stored some hours after its text was first seen. What is open
     is read from what is stored: a batch is open from the record of its texts until its part
     exists.
+- **Amended 2026-12-10 (FEATURE-017):** the version Silver serves is a constant of its own,
+    `SERVED_LABEL_VERSION`, beside the version the labeller writes, `LABEL_VERSION`. A new version
+    is introduced in two commits: the first raises `LABEL_VERSION`, the second moves the served
+    version once the labeller reports nothing pending and no batch open, so the table is never
+    emptied. Of several answers for one text the first valid one is served, by `labeled_at` with
+    the labels breaking a tie, so the table never depends on the order the parts are read in. An
+    answer that is not valid is stored with both labels null; it is final for its version, so
+    the text is not sent again, and it is never served. Parts and records are written only if
+    absent, by a conditional write the labeller's role requires. The labeller refuses to send
+    text of a redaction version other than its code's. The Silver queue's consumer starts the
+    labeller after a successful run unless one runs, so labeller runs never overlap.
 
 ## Alternatives considered
 

@@ -596,7 +596,8 @@ footer .wrap { display: grid; gap: 8px; }
         <div class="step">
           <div class="step-head"><h3>Read the descriptions with a language model</h3><span class="tag public">this repository</span><span class="tag built">built and evaluated, deployment open</span></div>
           <p>
-            When a Silver task exits with code 0, a rule starts the text labeller. It first
+            When a Silver task exits with code 0, the queue's consumer starts the text labeller,
+            unless one is running, so labeller runs never overlap. It first
             collects the batches that have ended, then sends the redacted sale descriptions that
             have no answer yet as one message batch, and exits without waiting. Answers are stored
             as immutable Parquet, keyed by the SHA-256 of the text and a label version. Silver
@@ -604,7 +605,7 @@ footer .wrap { display: grid; gap: 8px; }
             and free.
           </p>
           <dl class="meta">
-            <div><dt>Trigger</dt><dd>EventBridge rule on the ECS task state change of the Silver task</dd></div>
+            <div><dt>Trigger</dt><dd>The Lambda consumer of the Silver queue, after the Silver task's exit with code 0</dd></div>
             <div><dt>Runs on</dt><dd>ECS Fargate, ARM64, 0.25 vCPU / 1 GB</dd></div>
             <div><dt>Built with</dt><dd>the <code>anthropic</code> SDK: Message Batches with structured output, model Claude Haiku 5.5</dd></div>
             <div><dt>Writes</dt><dd><code>enrichment/v1/text_label/label_version=…/run=&lt;batch&gt;/part-0.parquet</code></dd></div>
@@ -686,7 +687,7 @@ footer .wrap { display: grid; gap: 8px; }
             <td>Text labeller</td>
             <td>Parquet</td>
             <td>One message batch: <code>label_version=/run=&lt;batch&gt;/part-0.parquet</code></td>
-            <td>Never replaced: the writer refuses an existing file. A new prompt or model is a new label version</td>
+            <td>Never replaced: written only if absent, a condition the labeller's role requires. A new prompt or model is a new label version</td>
           </tr>
           <tr>
             <td><span class="chip silver">Silver</span></td>
@@ -1079,7 +1080,7 @@ footer .wrap { display: grid; gap: 8px; }
 
     <figure class="fig">
       <div class="scroll">
-      <svg class="dg" viewBox="0 0 1240 300" role="img" aria-label="Trigger chain of the analytics side. A landing commit raises an S3 event. An EventBridge rule sends a message to an SQS FIFO queue, which also receives a daily catch-up message. A Lambda consumer with a concurrency of one adopts or starts the Silver task. Its exit with code 0 starts the labeller. Failed messages go to a dead-letter queue, and the queue depth and the task's metrics feed CloudWatch alarms that send mail.">
+      <svg class="dg" viewBox="0 0 1240 300" role="img" aria-label="Trigger chain of the analytics side. A landing commit raises an S3 event. An EventBridge rule sends a message to an SQS FIFO queue, which also receives a daily catch-up message. A Lambda consumer with a concurrency of one adopts or starts the Silver task. After its exit with code 0 the consumer starts the labeller, one at a time. Failed messages go to a dead-letter queue, and the queue depth and the task's metrics feed CloudWatch alarms that send mail.">
         <defs>
           <marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
         </defs>
@@ -1218,7 +1219,7 @@ footer .wrap { display: grid; gap: 8px; }
       <li><strong>One lane, no way around a bad commit.</strong><span>Silver processes all pending commits or none. A landing commit that breaks the contract stops every later one, and landing is immutable, so there is no written repair path yet. A queued run that needs more than 30 minutes is ended, retried, and after three tries reaches the dead-letter queue with a mail; it then has to run by hand as a backfill.</span></li>
       <li><strong>Landing v4 is not consumed yet.</strong><span>The acquisition side already writes a fourth contract version beside v3, with four more detail columns. This repository still pins and reads v3, and no feature owns the move.</span></li>
       <li><strong>Manual deployment, one environment.</strong><span>Infrastructure is applied by hand from a workstation, and the analytics side has no second environment in which to rehearse a backfill or a new image.</span></li>
-      <li><strong>The labeller is not in production.</strong><span>Code, tests, Terraform and the evaluation are done; the first deployed batch, the backlog and enabling the start rule are open. Labeller runs are not serialized like Silver runs, and its answer files are protected by a check before the write, not by a conditional write.</span></li>
+      <li><strong>The labeller is not in production.</strong><span>Code, tests, Terraform and the evaluation are done; the first deployed batch, the backlog and enabling the labeller start are open.</span></li>
     </ul>
   </div>
 </section>
