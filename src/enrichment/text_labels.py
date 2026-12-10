@@ -25,6 +25,7 @@ from pyiceberg.catalog import load_catalog
 
 from src.enrichment.batches import BatchAnswer, TextLabelBatches
 from src.enrichment.prompt import LABEL_VERSION
+from src.silver.versions import REDACTION_VERSION
 
 SQL_DIR = Path(__file__).resolve().parent / "sql"
 
@@ -97,6 +98,10 @@ class BatchResultError(ValueError):
 
 class LabelVersionError(ValueError):
     """Stored answers of the label version came from another model."""
+
+
+class RedactionVersionError(ValueError):
+    """Silver's listing_text holds text of a redaction version other than this code's."""
 
 
 @dataclass(frozen=True)
@@ -253,6 +258,20 @@ def check_model(stored: pa.Table, model_id: str) -> None:
         raise LabelVersionError(
             f"stored answers of {LABEL_VERSION} come from {', '.join(others)}, "
             f"not from {model_id}; another model needs a new label version"
+        )
+
+
+def check_redaction(listing_text: pa.Table) -> None:
+    """Refuse texts redacted under another version than ``REDACTION_VERSION``.
+
+    A superseded redaction may have let personal data through, so no such text is ever sent.
+    """
+    others = sorted(set(listing_text.column("redaction_version").to_pylist()) - {REDACTION_VERSION})
+    if others:
+        found = ", ".join(str(version) for version in others)
+        raise RedactionVersionError(
+            f"listing_text holds redaction version {found}, this code is {REDACTION_VERSION}: "
+            "backfill Silver first"
         )
 
 
@@ -419,18 +438,25 @@ def main(
                 batches,
                 write_part=part_writer(arguments.labels),
             )
+            listing_text = _silver(
+                arguments.catalog,
+                "listing_text",
+                ("source", "source_listing_id", "description", "redaction_version"),
+            )
+            check_redaction(listing_text)
             pending = pending_texts(
                 connection,
                 _silver(arguments.catalog, "listing", ("source", "source_listing_id", "operation")),
-                _silver(
-                    arguments.catalog,
-                    "listing_text",
-                    ("source", "source_listing_id", "description"),
-                ),
+                listing_text,
                 stored_answers(connection, arguments.labels, LABEL_VERSION),
                 _open_texts(open_batches(arguments.labels, arguments.batches)),
             )
-        except (LabelVersionError, StoredAnswerError, BatchResultError) as error:
+        except (
+            LabelVersionError,
+            RedactionVersionError,
+            StoredAnswerError,
+            BatchResultError,
+        ) as error:
             print(f"text labels refused: {error}", file=sys.stderr)
             return 1
     submitted = submit_pending(

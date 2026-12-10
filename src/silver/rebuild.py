@@ -42,12 +42,11 @@ from src.silver.property_group import (
 )
 from src.silver.sink import SilverSchemaError, replace_days, upsert_rows, write_silver_tables
 from src.silver.telemetry import peak_rss_mib, run_line
+from src.silver.versions import REDACTION_VERSION, TRANSFORMATION_VERSION
 
 SQL_DIR = Path(__file__).resolve().parent / "sql"
 
 NAMESPACE = "vlc_housing_silver"
-TRANSFORMATION_VERSION = "silver-v1"
-REDACTION_VERSION = "r2"
 
 # In dependency order: a statement may read the silver_<table> of any table listed before it.
 SILVER_TABLES = (
