@@ -189,7 +189,7 @@ technical_plan:
     - id: "2.1"
       title: "The first valid answer wins"
       description: "Silver's rule drops answers without labels and takes the oldest by a total order."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.75
       depends_on: ["1.3"]
