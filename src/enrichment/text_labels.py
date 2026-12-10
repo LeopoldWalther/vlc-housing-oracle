@@ -144,14 +144,15 @@ def _answer_part(record: BatchRecord, answers: list[BatchAnswer], labeled_at: da
                 "text_sha256": answer.text_sha256,
                 "label_version": LABEL_VERSION,
                 "model_id": record.model_id,
-                "renovation_state": answer.result.label.renovation_state,
-                "is_auction": answer.result.label.is_auction,
+                "renovation_state": label.renovation_state if label else None,
+                "is_auction": label.is_auction if label else None,
                 "labeled_at": labeled_at,
                 "input_tokens": answer.result.input_tokens,
                 "output_tokens": answer.result.output_tokens,
             }
             for answer in answers
-            if answer.outcome == "succeeded" and answer.result.label is not None
+            if answer.outcome == "succeeded"
+            for label in (answer.result.label,)
         ),
         key=lambda row: row["text_sha256"],
     )
@@ -186,8 +187,11 @@ def collect_batches(
 ) -> CollectReport:
     """Write one part of ``ANSWER_SCHEMA_ARROW`` per open batch that has ended, in batch id order.
 
-    A batch whose results can no longer be read is closed with a part without a row. Every row
-    carries the record's model id and the batch's end as labeled_at.
+    Every succeeded request is stored. One whose answer is not valid has both labels null: it is
+    final for the label version, so its text is not sent again, and Silver never serves it.
+    Errored and expired requests are not stored, so their texts are sent again. A batch whose
+    results can no longer be read is closed with a part without a row. Every row carries the
+    record's model id and the batch's end as labeled_at.
     """
     report = CollectReport()
     for record in sorted(open_batches, key=lambda record: record.batch_id):

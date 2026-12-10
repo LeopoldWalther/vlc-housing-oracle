@@ -231,7 +231,7 @@ technical_plan:
     - id: "2.2"
       title: "Invalid answers are stored"
       description: "_answer_part keeps every succeeded request; an invalid one has null labels and its tokens."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.5
       depends_on: ["2.1"]
