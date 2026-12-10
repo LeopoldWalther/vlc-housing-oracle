@@ -18,23 +18,42 @@ ENV = {
 }
 
 
-class FakeEcs:
-    """Answers ListTasks, RunTask and DescribeTasks from a script of task states."""
+LABELLER_ENV = ENV | {
+    "LABELLER_TASK_DEFINITION": "arn:syn:task-definition/vlc-housing-labeller:3",
+    "LABELLER_TASK_FAMILY": "vlc-housing-labeller",
+}
 
-    def __init__(self, running: list[str], states: list[dict]) -> None:
+
+class FakeEcs:
+    """Answers ListTasks by family, RunTask and DescribeTasks from a script of task states."""
+
+    def __init__(
+        self,
+        running: list[str],
+        states: list[dict],
+        labeller_running: list[str] = (),
+        labeller_fails: bool = False,
+    ) -> None:
         self.running, self.states = running, list(states)
+        self.labeller_running, self.labeller_fails = list(labeller_running), labeller_fails
         self.started: list[dict] = []
 
     def list_tasks(self, **kwargs):
-        assert kwargs == {
-            "cluster": ENV["SILVER_CLUSTER"],
-            "family": "vlc-housing-silver",
-            "desiredStatus": "RUNNING",
+        family = kwargs.pop("family")
+        assert kwargs == {"cluster": ENV["SILVER_CLUSTER"], "desiredStatus": "RUNNING"}
+        return {
+            "taskArns": {
+                "vlc-housing-silver": self.running,
+                "vlc-housing-labeller": self.labeller_running,
+            }[family]
         }
-        return {"taskArns": self.running}
 
     def run_task(self, **kwargs):
         self.started.append(kwargs)
+        if "labeller" in kwargs["taskDefinition"]:
+            if self.labeller_fails:
+                return {"tasks": [], "failures": [{"reason": "RESOURCE:ENI"}]}
+            return {"tasks": [{"taskArn": "arn:syn:task/labeller"}], "failures": []}
         return {"tasks": [{"taskArn": "arn:syn:task/new"}], "failures": []}
 
     def describe_tasks(self, **kwargs):
@@ -60,10 +79,10 @@ def stopped(exit_code: int | None, reason: str = "Essential container in task ex
     }
 
 
-def run(ecs: FakeEcs, remaining_ms=(600_000,), records: int = 1):
+def run(ecs: FakeEcs, remaining_ms=(600_000,), records: int = 1, environ=ENV):
     event = {"Records": [{"body": "{}"} for _ in range(records)]}
     return handler(
-        event, FakeContext(list(remaining_ms)), ecs=ecs, environ=ENV, sleep=lambda _s: None
+        event, FakeContext(list(remaining_ms)), ecs=ecs, environ=environ, sleep=lambda _s: None
     )
 
 
@@ -148,6 +167,61 @@ class TestConsumer(unittest.TestCase):
         }
 
         self.assertFalse(imported & {"duckdb", "pyiceberg", "pyarrow", "src"}, imported)
+
+
+class TestLabellerStart(unittest.TestCase):
+    def test_after_a_successful_run_it_starts_one_labeller_like_silver(self) -> None:
+        ecs = FakeEcs(running=[], states=[stopped(0)])
+
+        outcome = run(ecs, environ=LABELLER_ENV)
+
+        silver, labeller = ecs.started
+        self.assertEqual(LABELLER_ENV["LABELLER_TASK_DEFINITION"], labeller["taskDefinition"])
+        for setting in ("cluster", "launchType", "count", "networkConfiguration"):
+            self.assertEqual(silver[setting], labeller[setting], setting)
+        self.assertEqual("TASK_DEFINITION", labeller["propagateTags"])
+        self.assertEqual("silver-queue-consumer", labeller["startedBy"])
+        self.assertEqual("arn:syn:task/labeller", outcome["labeller_task"])
+
+    def test_with_a_labeller_running_it_starts_none(self) -> None:
+        ecs = FakeEcs(running=[], states=[stopped(0)], labeller_running=["arn:syn:task/l"])
+
+        outcome = run(ecs, environ=LABELLER_ENV)
+
+        self.assertEqual(
+            [ENV["SILVER_TASK_DEFINITION"]], [s["taskDefinition"] for s in ecs.started]
+        )
+        self.assertIsNone(outcome["labeller_task"])
+
+    def test_a_refused_or_failed_run_starts_no_labeller(self) -> None:
+        refused = FakeEcs(running=[], states=[stopped(3)])
+        failed = FakeEcs(running=[], states=[stopped(1)])
+
+        with self.assertLogs(level="INFO"):
+            outcome = run(refused, environ=LABELLER_ENV)
+        with self.assertRaises(TaskFailed):
+            run(failed, environ=LABELLER_ENV)
+
+        self.assertIsNone(outcome["labeller_task"])
+        for ecs in (refused, failed):
+            self.assertEqual(1, len(ecs.started))
+
+    def test_without_the_labeller_variables_or_with_them_empty_it_starts_none(self) -> None:
+        empty = ENV | {"LABELLER_TASK_DEFINITION": "", "LABELLER_TASK_FAMILY": ""}
+        for environ in (ENV, empty):
+            with self.subTest(empty=environ is empty):
+                ecs = FakeEcs(running=[], states=[stopped(0)])
+
+                outcome = run(ecs, environ=environ)
+
+                self.assertEqual(1, len(ecs.started))
+                self.assertIsNone(outcome["labeller_task"])
+
+    def test_a_failed_labeller_start_raises_naming_the_labeller(self) -> None:
+        ecs = FakeEcs(running=[], states=[stopped(0)], labeller_fails=True)
+
+        with self.assertRaisesRegex(TaskFailed, "labeller"):
+            run(ecs, environ=LABELLER_ENV)
 
 
 if __name__ == "__main__":
