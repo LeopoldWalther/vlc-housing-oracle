@@ -1,7 +1,7 @@
 # FEATURE-017 — Labeller run safety: a served version, one run at a time, stable answers
 
 **Status:** 🔵 Planned · **Effort:** M (~10h) · **Priority:** High
-**Branch root:** `feature/labeller-run-safety` · **Created:** 2026-11-22 · **Updated:** 2026-11-22
+**Branch root:** `feature/labeller-run-safety` · **Created:** 2026-11-22 · **Updated:** 2026-12-10
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-017.md`).
 > Implemented by `implementer` from `dev/plans/technical/FEATURE-017-technical-plan.yaml`.
@@ -260,3 +260,10 @@ the same way ever after.
 
 - **2026-11-22** — Plan written from the architecture review (section C, bullets 1 to 3, and the
     labeller half of A2). Every finding is true in the code; three fixes differ from its proposal.
+- **2026-12-09** — Reviewed and approved ([REVIEW-FEATURE-017](../reviews/REVIEW-FEATURE-017.md)).
+    The owner took every recommendation: the served version is a constant, an invalid answer is
+    final for its version, another redaction version refuses the whole run, no new
+    `transformation_version`. Corrections folded into the technical plan: the labeller start
+    carries the definition's tags, infrastructure tests join `tests/test_infra_silver.py`, the
+    dead-letter alarm names a failed labeller start; the condition key `s3:if-none-match` on
+    `PutObject` is confirmed in AWS's service reference.
