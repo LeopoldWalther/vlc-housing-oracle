@@ -108,7 +108,7 @@ variable "label_max_texts" {
 }
 
 variable "labeller_enabled" {
-  description = "Whether a succeeded Silver task starts the text labeller. Off until the first batch of one text is checked."
+  description = "Whether the queue consumer starts the text labeller after a succeeded Silver task, unless one runs. Off until the first batch of one text is checked."
   type        = bool
   default     = false
 }

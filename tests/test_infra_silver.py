@@ -109,6 +109,7 @@ class TestTexts(unittest.TestCase):
             raise AssertionError("'run-time limit' not found in the dead_letter block")
         self.assertIn("three", description.lower())
         self.assertIn("backfill", description)
+        self.assertIn("labeller", description)
 
     def test_the_failure_mail_names_exit_code_124_for_silver_only(self) -> None:
         mail = block("alerts.tf", 'resource "aws_cloudwatch_event_target" "task_failed"')
@@ -117,6 +118,7 @@ class TestTexts(unittest.TestCase):
 
         self.assertIn("124 = ended at its run-time limit", silver)
         self.assertNotIn("124", labeller)
+        self.assertIn("redaction version", labeller)
 
 
 class TestHeartbeat(unittest.TestCase):
@@ -158,7 +160,7 @@ class TestQueueAge(unittest.TestCase):
 
 
 class TestTaskTags(unittest.TestCase):
-    """Fargate cost follows the running task's tags, so both starters pass the definition's on."""
+    """Fargate cost follows the running task's tags, so the consumer passes the definition's on."""
 
     TAG_ON_CREATE = (
         r'actions\s*=\s*\["ecs:TagResource"\]\s*'
@@ -168,20 +170,91 @@ class TestTaskTags(unittest.TestCase):
         r'variable\s*=\s*"ecs:CreateAction"\s*values\s*=\s*\["RunTask"\]'
     )
 
-    def test_the_labeller_target_propagates_the_definitions_tags(self) -> None:
-        target = block("labels.tf", 'resource "aws_cloudwatch_event_target" "labeller"')
-
-        self.assertEqual('"TASK_DEFINITION"', setting(target, "propagate_tags"))
-
-    def test_the_consumer_may_tag_the_tasks_it_starts(self) -> None:
+    def test_the_consumer_may_tag_every_task_it_starts_on_the_cluster(self) -> None:
+        # Every task on the cluster, so the labeller's tasks are covered as well as Silver's.
         policy = block("queue.tf", 'data "aws_iam_policy_document" "consumer"')
 
         self.assertRegex(policy, self.TAG_ON_CREATE)
 
-    def test_the_labeller_starter_may_tag_the_tasks_it_starts(self) -> None:
-        policy = block("labels.tf", 'data "aws_iam_policy_document" "labeller_start"')
 
-        self.assertRegex(policy, self.TAG_ON_CREATE)
+class TestLabellerStart(unittest.TestCase):
+    """The consumer starts the labeller after a successful Silver run; no event rule does."""
+
+    def test_no_rule_target_or_starter_role_is_left(self) -> None:
+        labels = (INFRA / "labels.tf").read_text(encoding="utf-8")
+
+        for header in (
+            'resource "aws_cloudwatch_event_rule" "labeller"',
+            'resource "aws_cloudwatch_event_target" "labeller"',
+            'resource "aws_iam_role" "labeller_start"',
+            'resource "aws_iam_role_policy" "labeller_start"',
+            'data "aws_iam_policy_document" "labeller_start"',
+            'data "aws_iam_policy_document" "events_assume"',
+        ):
+            with self.subTest(header=header):
+                if header in labels:
+                    raise AssertionError(f"{header} still in labels.tf")
+
+    def test_the_consumer_names_the_labeller_only_while_it_is_enabled(self) -> None:
+        consumer = block("queue.tf", 'resource "aws_lambda_function" "consumer"')
+
+        self.assertEqual(
+            'var.labeller_enabled ? aws_ecs_task_definition.labeller.arn : ""',
+            setting(consumer, "LABELLER_TASK_DEFINITION"),
+        )
+        self.assertEqual(
+            'var.labeller_enabled ? aws_ecs_task_definition.labeller.family : ""',
+            setting(consumer, "LABELLER_TASK_FAMILY"),
+        )
+
+    def test_the_consumer_may_start_the_labeller_and_pass_its_roles(self) -> None:
+        policy = block("queue.tf", 'data "aws_iam_policy_document" "consumer"')
+
+        self.assertRegex(
+            policy,
+            r'actions\s*=\s*\["ecs:RunTask"\]\s*resources\s*=\s*\[local\.labeller_definitions\]\s*'
+            r'condition\s*\{\s*test\s*=\s*"ArnEquals"\s*variable\s*=\s*"ecs:cluster"',
+        )
+        self.assertRegex(
+            policy,
+            r'actions\s*=\s*\["iam:PassRole"\]\s*resources\s*=\s*\['
+            r"aws_iam_role\.labeller_task\.arn,\s*aws_iam_role\.labeller_execution\.arn\]",
+        )
+
+    def test_the_enabling_variable_says_the_consumer_starts_the_labeller(self) -> None:
+        variable = block("variables.tf", 'variable "labeller_enabled"')
+
+        self.assertIn("consumer", setting(variable, "description"))
+
+
+class TestWriteOnce(unittest.TestCase):
+    def test_the_labeller_may_write_an_answer_or_record_only_if_absent(self) -> None:
+        policy = block("labels.tf", 'data "aws_iam_policy_document" "labeller_task"')
+        writes = re.search(
+            r'statement \{\s*sid\s*=\s*"WriteAnswersAndBatchRecordsOnce"(.*?)\n  \}', policy, re.S
+        )
+
+        self.assertIsNotNone(writes, "no statement WriteAnswersAndBatchRecordsOnce")
+        self.assertRegex(writes.group(1), r'actions\s*=\s*\["s3:PutObject"\]')
+        self.assertRegex(
+            writes.group(1),
+            r'condition\s*\{\s*test\s*=\s*"StringEquals"\s*'
+            r'variable\s*=\s*"s3:if-none-match"\s*values\s*=\s*\["\*"\]',
+        )
+        unconditional = [
+            statement
+            for statement in re.findall(r"statement \{(.*?)\n  \}", policy, re.S)
+            if "s3:PutObject" in statement and "s3:if-none-match" not in statement
+        ]
+        self.assertEqual([], unconditional)
+
+    def test_the_labeller_reads_answers_and_records_in_a_statement_of_its_own(self) -> None:
+        policy = block("labels.tf", 'data "aws_iam_policy_document" "labeller_task"')
+
+        self.assertRegex(
+            policy,
+            r'sid\s*=\s*"ReadAnswersAndBatchRecords"\s*actions\s*=\s*\["s3:GetObject"\]',
+        )
 
 
 class TestBudgetRemoved(unittest.TestCase):
