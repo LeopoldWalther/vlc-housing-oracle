@@ -144,7 +144,7 @@ technical_plan:
     - id: "1.3"
       title: "Redaction refusal"
       description: "The labeller refuses to submit when listing_text holds another redaction version."
-      status: "not_started"
+      status: "done"
       complexity: "medium"
       estimated_hours: 1.25
       depends_on: ["1.2"]

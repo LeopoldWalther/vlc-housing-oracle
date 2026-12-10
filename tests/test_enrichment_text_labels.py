@@ -26,8 +26,10 @@ from src.enrichment.text_labels import (
     BatchResultError,
     CollectReport,
     LabelVersionError,
+    RedactionVersionError,
     SubmitReport,
     check_model,
+    check_redaction,
     collect_batches,
     main,
     pending_texts,
@@ -194,6 +196,28 @@ class SchemaTest(unittest.TestCase):
                 ]
             ),
         )
+
+
+class CheckRedactionTest(unittest.TestCase):
+    def texts(self, *versions: str) -> pa.Table:
+        return pa.table({"redaction_version": pa.array(list(versions), pa.string())})
+
+    def test_rows_of_the_code_s_version_pass(self) -> None:
+        with mock.patch("src.enrichment.text_labels.REDACTION_VERSION", "r2"):
+            check_redaction(self.texts("r2", "r2"))
+            check_redaction(self.texts())
+
+    def test_a_row_of_another_version_is_refused_naming_versions_only(self) -> None:
+        with (
+            mock.patch("src.enrichment.text_labels.REDACTION_VERSION", "r2"),
+            self.assertRaises(RedactionVersionError) as raised,
+        ):
+            check_redaction(self.texts("r1", "r2"))
+
+        message = str(raised.exception)
+        self.assertIn("r1", message)
+        self.assertIn("r2", message)
+        self.assertTrue(message.endswith("backfill Silver first"), message)
 
 
 ENDED_AT = datetime(2026, 11, 22, 4, 5, 6, tzinfo=UTC)
@@ -744,6 +768,23 @@ class TextLabelCommandTest(unittest.TestCase):
         stored = stored_answers(duckdb.connect(), str(self.labels), LABEL_VERSION)
 
         self.assertEqual(stored.to_pylist(), [row])
+
+    def test_text_of_another_redaction_version_is_refused_after_collecting(self) -> None:
+        self.run_main()
+        ((batch_id, _),) = self.fake.submitted.items()
+        self.fake.end(batch_id)
+
+        with mock.patch("src.enrichment.text_labels.REDACTION_VERSION", "r3"):
+            code, output, error = self.run_main()
+
+        self.assertEqual(code, 1)
+        self.assertIn(
+            f"labels/label_version={LABEL_VERSION}/run={batch_id}/part-0.parquet", self.files()
+        )
+        self.assertEqual(len(self.fake.submitted), 1)
+        self.assertTrue(error.startswith("text labels refused: "), error)
+        self.assertIn("r3", error)
+        self.assertEqual(output, "")
 
     def test_a_part_without_a_column_exits_1_naming_the_part_and_the_column(self) -> None:
         part = self.labels / f"label_version={LABEL_VERSION}" / "run=msgbatch_x" / "part-0.parquet"
