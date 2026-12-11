@@ -281,3 +281,7 @@ description. For comparison, the options this plan does not take:
 
 - **2026-11-22** — Plan created from the architecture review of 2026-11-22 (items A5 public
     half, A7, E first and second bullet), each claim checked against the code.
+- **2026-12-10** — FEATURE-017 removes the labeller's event rule and target (review L2): the
+    consumer starts the labeller and names its task definition in its environment
+    (`LABELLER_TASK_DEFINITION`, empty while the labeller is disabled). Read the labeller's
+    definition there, not from a target.

@@ -94,9 +94,21 @@ data "aws_iam_policy_document" "consumer" {
     }
   }
 
-  # Passing the definition's tags on to the task needs the right to tag it, only while starting it.
   statement {
-    sid       = "TagTheSilverTaskItStarts"
+    sid       = "StartTheLabeller"
+    actions   = ["ecs:RunTask"]
+    resources = [local.labeller_definitions]
+    condition {
+      test     = "ArnEquals"
+      variable = "ecs:cluster"
+      values   = [aws_ecs_cluster.silver.arn]
+    }
+  }
+
+  # Passing the definition's tags on to a task needs the right to tag it, only while starting it;
+  # every task on the cluster, so the labeller's as well as Silver's.
+  statement {
+    sid       = "TagTheTasksItStarts"
     actions   = ["ecs:TagResource"]
     resources = ["arn:${local.partition}:ecs:${var.region}:${local.account_id}:task/${aws_ecs_cluster.silver.name}/*"]
     condition {
@@ -121,6 +133,17 @@ data "aws_iam_policy_document" "consumer" {
     sid       = "HandTheTaskItsRoles"
     actions   = ["iam:PassRole"]
     resources = [aws_iam_role.task.arn, aws_iam_role.execution.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["ecs-tasks.amazonaws.com"]
+    }
+  }
+
+  statement {
+    sid       = "HandTheLabellerItsRoles"
+    actions   = ["iam:PassRole"]
+    resources = [aws_iam_role.labeller_task.arn, aws_iam_role.labeller_execution.arn]
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"
@@ -169,6 +192,9 @@ resource "aws_lambda_function" "consumer" {
       SILVER_SUBNETS          = join(",", data.aws_subnets.default.ids)
       SILVER_SECURITY_GROUP   = aws_security_group.silver.id
       SILVER_ASSIGN_PUBLIC_IP = "ENABLED"
+      # Empty while the labeller is disabled: the consumer then starts none.
+      LABELLER_TASK_DEFINITION = var.labeller_enabled ? aws_ecs_task_definition.labeller.arn : ""
+      LABELLER_TASK_FAMILY     = var.labeller_enabled ? aws_ecs_task_definition.labeller.family : ""
     }
   }
 

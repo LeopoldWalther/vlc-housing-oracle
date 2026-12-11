@@ -1,0 +1,550 @@
+# Technical plan for FEATURE-017 — Labeller run safety: a served version, one run at a time,
+# stable answers. Emitted by the reviewer with the approval of 2026-12-09; it carries corrections
+# M1 to M4 of the review and the owner's decisions at review.
+# Task statuses here are the source of truth for progress.
+
+technical_plan:
+  metadata:
+    for_feature: "FEATURE-017"
+    created_by: "reviewer_agent"
+    created_at: "2026-12-09"
+    version: "1.0"
+    total_tasks: 11
+    estimated_hours: "10"
+    risk_level: "medium"
+    critical_path: ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1", "3.2", "4.1", "4.2", "4.3"]
+    feature_plan: "dev/plans/FEATURE-017-labeller-run-safety.md"
+    reviewed_plan: "dev/reviews/REVIEW-FEATURE-017.md"
+
+  validation:
+    required_checks:
+      - "python-lint-and-test"
+      - "terraform-validate"
+      - "workflow-consistency"
+    # No coverage threshold is configured.
+    min_coverage: null
+    baseline_commands:
+      - "pip install -r requirements.txt -r requirements-dev.txt"
+      - "python -m unittest discover -s tests -t . -v"
+      - "python dev/tools/check_leaks.py"
+      - "python dev/tools/validate_workflow.py"
+      - "ruff check src tests dev && ruff format --check src tests dev"
+    final_commands:
+      - "python -m unittest discover -s tests -t . -v"
+      - "python dev/tools/check_leaks.py"
+      - "python dev/tools/validate_workflow.py"
+      - "ruff check src tests dev && ruff format --check src tests dev"
+      - "terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+
+  conventions: |
+    - Name functions and resources, never line numbers (review M1).
+    - Owner decisions of 2026-12-09: SERVED_LABEL_VERSION is a constant changed by a commit; an
+      invalid answer is final for its label version; a row of another redaction version refuses
+      the whole run with exit 1 after ended batches are collected; no new transformation_version
+      and no backfill.
+    - "Answered, not valid" is a stored row whose renovation_state and is_auction are both null;
+      the tool schema requires both labels, so a valid answer never has both null.
+    - Every model call, S3 client and ECS client in a test is a fake; synthetic rows only.
+    - Errors and log lines name versions, counts and batch ids, never a text, a hash or a listing.
+    - The S3 writes use the injected client's put_object with Bucket, Key, Body and
+      IfNoneMatch="*", one request per object (no multipart). botocore's ClientError with
+      Error.Code "PreconditionFailed" maps to FileExistsError. A local path is written with
+      exclusive creation (open mode "xb"), which raises FileExistsError itself.
+    - The consumer starts the labeller with the same network configuration, launchType FARGATE,
+      count 1, startedBy "silver-queue-consumer" and propagateTags "TASK_DEFINITION" (review M2).
+
+  tasks:
+    - id: "1.1"
+      title: "Served label version"
+      description: "Silver joins SERVED_LABEL_VERSION; the labeller keeps writing LABEL_VERSION."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 0.5
+      depends_on: []
+      branch: "feature/labeller-run-safety/1.1-served-version"
+      commit_message: "feat(silver): serve a label version of its own"
+      acceptance_criteria:
+        - "src/enrichment/prompt.py defines SERVED_LABEL_VERSION = \"tl3\" beside LABEL_VERSION, with a comment naming the two-commit switch and its signal (pending: 0, batches open: 0)"
+        - "listing_text_labels in src/silver/rebuild.py sets the label_version variable from SERVED_LABEL_VERSION"
+        - "With SERVED_LABEL_VERSION patched to differ from LABEL_VERSION, a text with an answer of each version carries the served one"
+      tdd:
+        red:
+          test_file: "tests/test_silver_listing_text_label.py"
+          change: "A test patches src.silver.rebuild.SERVED_LABEL_VERSION to 'tl2' and LABEL_VERSION stays 'tl3'; answers of both versions for one text; the served row carries tl2's labels."
+          command: "python -m unittest tests.test_silver_listing_text_label -v"
+          expected_failure: "AttributeError: src.silver.rebuild has no attribute SERVED_LABEL_VERSION"
+        green:
+          change: "The constant in prompt.py; rebuild.py imports it and uses it in listing_text_labels."
+          command: "python -m unittest tests.test_silver_listing_text_label -v"
+        refactor:
+          change: "Docstring of listing_text_labels names the served version."
+          command: "python -m unittest discover -s tests -t . -v && ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest discover -s tests -t . -v"
+      allowed_files:
+        - "src/enrichment/prompt.py"
+        - "src/silver/rebuild.py"
+        - "tests/test_silver_listing_text_label.py"
+      forbidden_files:
+        - "infra/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "src/enrichment/prompt.py"
+        - "src/silver/rebuild.py"
+        - "tests/test_silver_listing_text_label.py"
+
+    - id: "1.2"
+      title: "One version read"
+      description: "stored_answers lists only the directory of the version it is given."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 0.75
+      depends_on: ["1.1"]
+      branch: "feature/labeller-run-safety/1.2-one-version-read"
+      commit_message: "feat(enrichment): read the stored answers of one label version"
+      acceptance_criteria:
+        - "stored_answers(connection, labels, label_version) reads only <labels>/label_version=<label_version>/"
+        - "A part of another version that lacks a column raises nothing"
+        - "The labeller passes LABEL_VERSION (check_model and pending_texts); Silver passes SERVED_LABEL_VERSION"
+      tdd:
+        red:
+          test_file: "tests/test_enrichment_text_labels.py"
+          change: "Parts of tl2 (one column dropped) and tl3 under one location; stored_answers(..., 'tl3') returns tl3's rows only and raises nothing."
+          command: "python -m unittest tests.test_enrichment_text_labels -v"
+          expected_failure: "TypeError: stored_answers() takes 2 positional arguments but 3 were given"
+        green:
+          change: "The third parameter; both callers in text_labels.main and the call in rebuild.py."
+          command: "python -m unittest tests.test_enrichment_text_labels tests.test_silver_listing_text_label tests.test_silver_cli -v"
+        refactor:
+          change: "Docstring; nothing else."
+          command: "python -m unittest discover -s tests -t . -v && ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest discover -s tests -t . -v"
+      allowed_files:
+        - "src/enrichment/text_labels.py"
+        - "src/silver/rebuild.py"
+        - "tests/test_enrichment_text_labels.py"
+        - "tests/test_silver_cli.py"
+      forbidden_files:
+        - "infra/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "src/enrichment/text_labels.py"
+        - "src/silver/rebuild.py"
+        - "tests/test_enrichment_text_labels.py"
+
+    - id: "1.3"
+      title: "Redaction refusal"
+      description: "The labeller refuses to submit when listing_text holds another redaction version."
+      status: "done"
+      complexity: "medium"
+      estimated_hours: 1.25
+      depends_on: ["1.2"]
+      branch: "feature/labeller-run-safety/1.3-redaction-refusal"
+      commit_message: "feat(enrichment): refuse text of another redaction version"
+      acceptance_criteria:
+        - "src/silver/versions.py holds TRANSFORMATION_VERSION and REDACTION_VERSION; rebuild.py imports both from it and keeps the names"
+        - "check_redaction(listing_text) raises RedactionVersionError for a row of another redaction_version; the message names versions only and ends with 'backfill Silver first'"
+        - "The command reads redaction_version from listing_text, collects ended batches first, then exits 1 with 'text labels refused: ...' and submits nothing"
+      tdd:
+        red:
+          test_file: "tests/test_enrichment_text_labels.py"
+          change: "check_redaction on rows of r1 and r2 with the code's r2 raises and names r1; the command with REDACTION_VERSION patched to r3, an ended batch and pending texts collects the batch, submits nothing and returns 1."
+          command: "python -m unittest tests.test_enrichment_text_labels -v"
+          expected_failure: "ImportError: cannot import name 'check_redaction'"
+        green:
+          change: "src/silver/versions.py; RedactionVersionError and check_redaction in text_labels.py; redaction_version added to the listing_text read; the refusal after collect_batches in main."
+          command: "python -m unittest tests.test_enrichment_text_labels -v"
+        refactor:
+          change: "None beyond names."
+          command: "python -m unittest discover -s tests -t . -v && ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest discover -s tests -t . -v"
+      allowed_files:
+        - "src/silver/versions.py"
+        - "src/silver/rebuild.py"
+        - "src/enrichment/text_labels.py"
+        - "tests/test_enrichment_text_labels.py"
+      forbidden_files:
+        - "infra/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create:
+        - "src/silver/versions.py"
+      files_to_modify:
+        - "src/silver/rebuild.py"
+        - "src/enrichment/text_labels.py"
+        - "tests/test_enrichment_text_labels.py"
+
+    - id: "2.1"
+      title: "The first valid answer wins"
+      description: "Silver's rule drops answers without labels and takes the oldest by a total order."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 0.75
+      depends_on: ["1.3"]
+      branch: "feature/labeller-run-safety/2.1-first-answer-wins"
+      commit_message: "feat(silver): the first valid answer of a text is its label"
+      acceptance_criteria:
+        - "Of two valid answers the older labeled_at wins"
+        - "Two answers with one labeled_at give the same row in either input order (order labeled_at, renovation_state, is_auction)"
+        - "An answer with both labels null alone gives five nulls; with a later valid answer the valid one is taken"
+        - "test_the_newer_of_two_answers_wins is replaced; the SQL header comment states the rule"
+      tdd:
+        red:
+          test_file: "tests/test_silver_listing_text_label.py"
+          change: "The three cases above; the old newest-wins test rewritten to the older."
+          command: "python -m unittest tests.test_silver_listing_text_label -v"
+          expected_failure: "AssertionError: the newer answer's renovation_state is served"
+        green:
+          change: "listing_text_label.sql: filter renovation_state IS NOT NULL OR is_auction IS NOT NULL; ORDER BY labeled_at, renovation_state, is_auction."
+          command: "python -m unittest tests.test_silver_listing_text_label -v"
+        refactor:
+          change: "Rename the CTE to first_answer."
+          command: "python -m unittest discover -s tests -t . -v && ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest discover -s tests -t . -v"
+      allowed_files:
+        - "src/silver/sql/listing_text_label.sql"
+        - "tests/test_silver_listing_text_label.py"
+      forbidden_files:
+        - "infra/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "src/silver/sql/listing_text_label.sql"
+        - "tests/test_silver_listing_text_label.py"
+
+    - id: "2.2"
+      title: "Invalid answers are stored"
+      description: "_answer_part keeps every succeeded request; an invalid one has null labels and its tokens."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 0.5
+      depends_on: ["2.1"]
+      branch: "feature/labeller-run-safety/2.2-invalid-answers-stored"
+      commit_message: "feat(enrichment): store an invalid answer so its text is not sent again"
+      acceptance_criteria:
+        - "A batch of two valid answers and one invalid gives a part of three rows; the invalid row has null labels and its tokens"
+        - "The next command run does not submit that text; the report still counts it as invalid"
+        - "Errored and expired requests are still not stored"
+      tdd:
+        red:
+          test_file: "tests/test_enrichment_text_labels.py"
+          change: "The batch above through collect_batches, then pending_texts over the stored answers."
+          command: "python -m unittest tests.test_enrichment_text_labels -v"
+          expected_failure: "AssertionError: 2 != 3 rows in the part"
+        green:
+          change: "_answer_part keeps succeeded requests with or without a label."
+          command: "python -m unittest tests.test_enrichment_text_labels -v"
+        refactor:
+          change: "Docstring of collect_batches states the meaning of null labels."
+          command: "python -m unittest discover -s tests -t . -v && ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest discover -s tests -t . -v"
+      allowed_files:
+        - "src/enrichment/text_labels.py"
+        - "tests/test_enrichment_text_labels.py"
+      forbidden_files:
+        - "infra/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "src/enrichment/text_labels.py"
+        - "tests/test_enrichment_text_labels.py"
+
+    - id: "2.3"
+      title: "Conditional writes"
+      description: "Parts and records are written once: IfNoneMatch on S3, exclusive creation locally."
+      status: "done"
+      complexity: "medium"
+      estimated_hours: 1.5
+      depends_on: ["2.2"]
+      branch: "feature/labeller-run-safety/2.3-conditional-writes"
+      commit_message: "feat(enrichment): write parts and records only if absent"
+      acceptance_criteria:
+        - "For an s3:// location the writer sends exactly one put_object with IfNoneMatch='*' through an injected client; PreconditionFailed becomes FileExistsError"
+        - "A second local write of the same object raises FileExistsError"
+        - "collect_batches skips a batch whose part write raises FileExistsError (another run collected it) and counts nothing for it"
+        - "A record write that raises FileExistsError ends the command with exit 1 and 'text labels failed: ...'"
+      tdd:
+        red:
+          test_file: "tests/test_enrichment_text_labels.py"
+          change: "A fake S3 client with boto3's spelling (as in tests/test_silver_cli.py) records put_object calls and can answer PreconditionFailed; local double write; collect twice; record collision."
+          command: "python -m unittest tests.test_enrichment_text_labels -v"
+          expected_failure: "TypeError: part_writer() got an unexpected keyword argument 's3'"
+        green:
+          change: "part_writer and record_writer take an optional s3 client; the S3 branch serializes the table to Parquet bytes and calls put_object; the local branch opens with 'xb'; collect_batches catches FileExistsError from write_part; main maps a record FileExistsError to exit 1; main builds the boto3 client only for s3:// locations."
+          command: "python -m unittest tests.test_enrichment_text_labels -v"
+        refactor:
+          change: "Remove the get_file_info pre-check; one helper serializes a table to bytes."
+          command: "python -m unittest discover -s tests -t . -v && ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest discover -s tests -t . -v"
+      allowed_files:
+        - "src/enrichment/text_labels.py"
+        - "tests/test_enrichment_text_labels.py"
+      forbidden_files:
+        - "infra/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "src/enrichment/text_labels.py"
+        - "tests/test_enrichment_text_labels.py"
+
+    - id: "3.1"
+      title: "The consumer starts the labeller"
+      description: "After a Silver exit 0 the consumer starts one labeller unless one runs."
+      status: "done"
+      complexity: "medium"
+      estimated_hours: 1.25
+      depends_on: ["2.3"]
+      branch: "feature/labeller-run-safety/3.1-consumer-starts-labeller"
+      commit_message: "feat(silver): the queue consumer starts the labeller, one at a time"
+      acceptance_criteria:
+        - "ConsumerConfig reads LABELLER_TASK_DEFINITION and LABELLER_TASK_FAMILY, both optional; empty or absent means no labeller"
+        - "After exit 0 with no labeller task listed (desiredStatus RUNNING) one is started with the network configuration and propagateTags TASK_DEFINITION; with one listed none"
+        - "After exit 3, a non-zero exit or without the labeller variables none is started"
+        - "A failed labeller start raises TaskFailed naming the labeller; the return value names the labeller task or null"
+      tdd:
+        red:
+          test_file: "tests/test_silver_consumer.py"
+          change: "Cases above with the existing fake ECS client, which filters list_tasks by family."
+          command: "python -m unittest tests.test_silver_consumer -v"
+          expected_failure: "AssertionError: run_task was called once (Silver only)"
+        green:
+          change: "_start_labeller after a 0 outcome; _start_task takes the definition so both starts share it."
+          command: "python -m unittest tests.test_silver_consumer -v"
+        refactor:
+          change: "Module docstring names the labeller step and why list-then-start has no race."
+          command: "python -m unittest discover -s tests -t . -v && ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest discover -s tests -t . -v"
+      allowed_files:
+        - "src/silver/consumer.py"
+        - "tests/test_silver_consumer.py"
+      forbidden_files:
+        - "infra/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "src/silver/consumer.py"
+        - "tests/test_silver_consumer.py"
+
+    - id: "3.2"
+      title: "Infrastructure"
+      description: "Rule, target and starter role go; the consumer gets the labeller; writes need the header."
+      status: "done"
+      complexity: "medium"
+      estimated_hours: 1.25
+      depends_on: ["3.1"]
+      branch: "feature/labeller-run-safety/3.2-infrastructure"
+      commit_message: "feat(infra): the consumer starts the labeller; answers are written once"
+      acceptance_criteria:
+        - "labels.tf has no aws_cloudwatch_event_rule.labeller, aws_cloudwatch_event_target.labeller, aws_iam_role.labeller_start or its policy"
+        - "The consumer's environment sets LABELLER_TASK_DEFINITION and LABELLER_TASK_FAMILY to the labeller's when var.labeller_enabled, else empty strings"
+        - "The consumer's policy allows RunTask of the labeller family on the cluster and PassRole of the labeller's two roles; its TagResource statement is unchanged and covers labeller tasks"
+        - "The labeller's PutObject on answers and records is allowed only with StringEquals s3:if-none-match '*'; GetObject is a statement of its own"
+        - "The dead-letter description also names a labeller that could not be started (read the consumer's log); the labeller's exit-1 causes in the failure mail name the redaction refusal (review M4)"
+        - "labeller_enabled's description says the consumer starts the labeller"
+        - "terraform fmt -check and validate pass"
+      tdd:
+        red:
+          test_file: "tests/test_infra_silver.py"
+          change: "Class TestLabellerStart (no rule, target or starter role; the consumer's two variables; RunTask and PassRole); class TestWriteOnce (the condition on PutObject); TestTexts gains 'labeller' for the dead-letter alarm; TestTaskTags loses the labeller starter's test and gains one that the consumer's TagResource covers task/<cluster>/*."
+          command: "python -m unittest tests.test_infra_silver -v"
+          expected_failure: "AssertionError: resource aws_cloudwatch_event_rule labeller still in labels.tf"
+        green:
+          change: "labels.tf, queue.tf, variables.tf (a description), alerts.tf (two texts)."
+          command: "python -m unittest tests.test_infra_silver -v && terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+        refactor:
+          change: "The comment heading labels.tf names who starts the labeller."
+          command: "python -m unittest discover -s tests -t . -v && terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+      validation_commands:
+        - "python -m unittest discover -s tests -t . -v"
+        - "terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+      allowed_files:
+        - "infra/silver/labels.tf"
+        - "infra/silver/queue.tf"
+        - "infra/silver/variables.tf"
+        - "infra/silver/alerts.tf"
+        - "tests/test_infra_silver.py"
+      forbidden_files:
+        - "infra/silver/*.tfvars"
+        - "src/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "infra/silver/labels.tf"
+        - "infra/silver/queue.tf"
+        - "infra/silver/variables.tf"
+        - "infra/silver/alerts.tf"
+        - "tests/test_infra_silver.py"
+
+    - id: "4.1"
+      title: "Documentation"
+      description: "ADR amendment, runbook, README, architecture page, progress notes."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 1
+      depends_on: ["3.2"]
+      branch: "feature/labeller-run-safety/4.1-docs"
+      commit_message: "docs: the served label version and who starts the labeller"
+      acceptance_criteria:
+        - "ADR 0005 has a dated amendment: served version, first valid answer, invalid answers stored, write-once, redaction refusal, start by the consumer"
+        - "docs/silver-rebuild.md: flow, layout, command, exit codes, 'A new label version' (the two commits and their signal), settings, diagram, and 'list running labeller tasks before starting one by hand'"
+        - "README.md and docs/architecture.html say the consumer starts the labeller"
+        - "Progress lines in FEATURE-012 (4.3 runs on this code) and FEATURE-019 (the labeller's target is gone, review L2)"
+        - "The leak guard and the workflow validator pass"
+      tdd: null
+      validation_commands:
+        - "python dev/tools/check_leaks.py"
+        - "python dev/tools/validate_workflow.py"
+      allowed_files:
+        - "docs/adr/0005-model-derived-labels.md"
+        - "docs/silver-rebuild.md"
+        - "README.md"
+        - "docs/architecture.html"
+        - "dev/plans/FEATURE-012-text-labels.md"
+        - "dev/plans/FEATURE-019-pinned-deployment.md"
+      forbidden_files:
+        - "src/**"
+        - "infra/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "docs/adr/0005-model-derived-labels.md"
+        - "docs/silver-rebuild.md"
+        - "README.md"
+        - "docs/architecture.html"
+        - "dev/plans/FEATURE-012-text-labels.md"
+        - "dev/plans/FEATURE-019-pinned-deployment.md"
+
+    - id: "4.2"
+      title: "Apply (operator, with approval)"
+      description: |
+        After the final pull request is merged and its image is built, and not before the
+        FEATURE-016 silence drill has ended. Needs the owner's explicit approval in chat, upper
+        bound $0. Count the objects under the answers' and records' prefixes (expected: none).
+        Set silver_image to the merge commit's image. terraform plan must show the rule, its
+        target, the starter role and its policy destroyed; the consumer (code and environment),
+        its policy and the labeller task policy changed; new task definition revisions from the
+        image; nothing else destroyed. Apply with labeller_enabled still false. Record counts only.
+      status: "not_started"
+      complexity: "low"
+      estimated_hours: 0.5
+      depends_on: ["4.1"]
+      branch: "feature/labeller-run-safety/4.2-deployment-record"
+      commit_message: "docs(plans): FEATURE-017 deployment"
+      acceptance_criteria:
+        - "The object count and the plan's counts are recorded before the apply"
+        - "A fresh plan after the apply shows no changes; the next Silver run exits 0 and no labeller starts"
+      tdd: null
+      validation_commands:
+        - "python dev/tools/check_leaks.py"
+        - "python dev/tools/validate_workflow.py"
+      allowed_files:
+        - "dev/plans/implementations/FEATURE-017-labeller-run-safety.md"
+      forbidden_files:
+        - "src/**"
+        - "tests/**"
+        - "infra/silver/*.tf"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Apply the previous commit's Terraform and image"
+      files_to_create:
+        - "dev/plans/implementations/FEATURE-017-labeller-run-safety.md"
+      files_to_modify: []
+
+    - id: "4.3"
+      title: "First batch of one text (operator, with approval)"
+      description: |
+        Needs the owner's explicit approval in chat; paid, at most $0.05. The first batch of
+        FEATURE-012 task 4.3, the labeller task run by hand with --max-texts 1 after checking that
+        no labeller runs: the record exists (the conditional write passed the role); a run after
+        the batch's end writes the part; a third run writes nothing and exits 0. Counts only.
+      status: "not_started"
+      complexity: "low"
+      estimated_hours: 0.5
+      depends_on: ["4.2"]
+      branch: "feature/labeller-run-safety/4.3-first-batch-record"
+      commit_message: "docs(plans): FEATURE-017 first batch"
+      acceptance_criteria:
+        - "The record and then the part exist; a third run exits 0 and writes nothing"
+        - "If the role denies the conditional write, the run is recorded and the condition removed by a follow-up change"
+      tdd: null
+      validation_commands:
+        - "python dev/tools/check_leaks.py"
+        - "python dev/tools/validate_workflow.py"
+      allowed_files:
+        - "dev/plans/implementations/FEATURE-017-labeller-run-safety.md"
+      forbidden_files:
+        - "src/**"
+        - "tests/**"
+        - "infra/**"
+      can_run_parallel_with: []
+      reversible: false
+      rollback: "None needed: one stored answer is valid data"
+      files_to_create: []
+      files_to_modify:
+        - "dev/plans/implementations/FEATURE-017-labeller-run-safety.md"
+
+  git_workflow:
+    base_branch: "main"
+    integration_branch: "feature/labeller-run-safety/integration"
+    task_branch_strategy: |
+      Create the integration branch from main and commit the review and this file there first, in
+      one docs commit, together with the feature plan's status. Each of tasks 1.1 to 4.1 starts
+      from the integration branch after its predecessor is merged into it; they share modules, so
+      none runs in parallel. Tasks 4.2 and 4.3 start from main after the final pull request is
+      merged, each with its own small pull request.
+    integration_strategy: |
+      Merge each verified task branch into the integration branch with --no-ff in the order
+      1.1, 1.2, 1.3, 2.1, 2.2, 2.3, 3.1, 3.2, 4.1, never rewriting history, and run
+      validation.final_commands there. The final pull request goes from the integration branch to
+      main after task 4.1.
+    commit_strategy: "One focused commit per task, using the task's commit_message"
+    commit_message_format: "<type>(<scope>): <description>"
+    allowed_commit_types: ["feat", "fix", "test", "docs", "chore"]
+    push_policy: "Never push or open a PR without explicit user approval; GitHub-visible activity on weekdays only after 17:00 Europe/Berlin, on weekends at any time"
+    final_pr_title: "feat: labeller run safety: a served version, one run at a time, stable answers"
+    final_pr_description: |
+      Implements FEATURE-017: Silver serves a label version of its own; the labeller reads one
+      version, refuses text of another redaction version, stores invalid answers and writes parts
+      and records only if absent, enforced by its role; the queue consumer starts at most one
+      labeller after a successful Silver run, replacing the event rule. See
+      dev/reviews/REVIEW-FEATURE-017.md (approved).
+
+  notes:
+    - "No apply of infra/silver while the FEATURE-016 silence drill runs (until 2026-12-11 at the latest)."
+    - "labeller_enabled stays false through 4.2; enabling it is FEATURE-012 task 4.3 after 4.3 here."
+    - "Never print, log or commit a text, a hash, a listing identifier, a bucket or account name; infra/silver/*.tfvars are git-ignored."
+    - "Every AWS action and paid run needs the owner's explicit approval in chat with its upper bound."
+    - "Status-only workflow artifact updates are implicit administrative files, not implementation scope."

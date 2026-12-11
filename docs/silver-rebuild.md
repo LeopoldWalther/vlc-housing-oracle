@@ -441,9 +441,12 @@ a language model read it ([ADR 0005](adr/0005-model-derived-labels.md)). The rul
 `src/silver/sql/listing_text_label.sql`; the answers come from the [text labeller](#text-labels).
 Join the table to `listing` on `source` and `source_listing_id`.
 
-- **The rule.** A row of `listing_text` takes the newest stored answer of the current
-  `label_version` for `sha256(description)`, and only when the listing is a sale and its
-  description is not blank. Two listings with one description carry the same answer.
+- **The rule.** A row of `listing_text` takes the first valid stored answer of the served
+  `label_version` (`SERVED_LABEL_VERSION`) for `sha256(description)`, and only when the listing
+  is a sale and its description is not blank. First means the oldest `labeled_at`; equal times
+  are ordered by the labels, so the row does not depend on the order the parts are read in. A
+  stored answer with both labels null was not valid and is never served. Two listings with one
+  description carry the same answer.
 
 | Column | Type | Meaning |
 | --- | --- | --- |
@@ -501,10 +504,13 @@ SHA-256 is sent; no listing id and no text is written to a log.
 
 ### The flow
 
-1. A Silver task ends with exit code 0, and a rule starts the labeller.
-2. The labeller **collects** every batch it submitted earlier that has ended: it writes the valid
-   answers of each as one part. Then it **submits** the pending texts, up to the cap, as one new
-   batch, and writes the batch's record. It never waits for a batch.
+1. A Silver task ends with exit code 0, and the queue's consumer starts the labeller, unless a
+   labeller task is listed as running. The consumer never runs twice at once, so at most one
+   labeller runs.
+2. The labeller **collects** every batch it submitted earlier that has ended: it writes the
+   answers of each as one part. Then it checks that Silver's `listing_text` holds only text of
+   the code's redaction version, **submits** the pending texts, up to the cap, as one new batch,
+   and writes the batch's record. It never waits for a batch.
 3. A batch ends within 24 hours, usually within minutes. The next labeller run collects it.
 4. The next Silver run that processes a commit writes `listing_text_label` with the new answers.
 
@@ -515,7 +521,7 @@ writes no table: the answers for a week's last commits reach the table with the 
 commit, on the following Sunday. A manual backfill writes the table at once.
 
 A text is **pending** when it is a non-blank description of a sale listing, has no stored answer
-of the current `label_version` and is in no open batch of it. A batch is **open** from its record
+of the labeller's `label_version` (`LABEL_VERSION`) and is in no open batch of it. A batch is **open** from its record
 until its part exists. The records and the parts are the whole state: there is no table of
 batches and no cursor.
 
@@ -526,9 +532,13 @@ batches and no cursor.
 <lake-bucket>/enrichment/v1/text_label_batch/label_version=<v>/batch=<batch-id>/record.parquet
 ```
 
-- A **part** holds the batch's valid answers, ordered by `text_sha256`: `text_sha256`,
+- A **part** holds the batch's answers, ordered by `text_sha256`: `text_sha256`,
   `label_version`, `model_id`, `renovation_state`, `is_auction`, `labeled_at` (the batch's end),
-  `input_tokens`, `output_tokens`. It is written once, also without a row, and never replaced.
+  `input_tokens`, `output_tokens`. An answer that was not valid has both labels null. It is
+  written once, also without a row, and never replaced.
+- **Written once.** Parts and records are written only if absent: on S3 with `If-None-Match: *`,
+  which the labeller's role requires for every write; locally with exclusive creation. A run that
+  finds a batch's part already written skips the batch; it was collected by another run.
 - A **record** holds the batch's texts: `text_sha256`, `label_version`, `model_id`, `batch_id`,
   `submitted_at`.
 - The records lie beside the answers, never below them, so Silver's read of the answers never
@@ -559,7 +569,8 @@ submitted: 812
 remaining: 0
 ```
 
-- **Invalid answers** (a refusal, an answer cut off or outside the schema) and **errored or
+- **Invalid answers** (a refusal, an answer cut off or outside the schema) are stored with both
+  labels null and are final for the label version: the text is not sent again. **Errored or
   expired requests** are not stored; their texts are pending again and go into the next batch.
 - **The cap** `--max-texts` bounds what one run submits (2,000 in AWS); `remaining` is what the
   next run submits.
@@ -567,17 +578,32 @@ remaining: 0
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Collected and submitted, or nothing to do. |
-| 1 | `ANTHROPIC_API_KEY` is not set; stored answers of the current `label_version` came from another model; a stored part lacks a column; a batch answered for a text outside its record; or, after the run's work is written, a collected batch had no succeeded request: the API credit is used up, the key is revoked or the model is refused. |
+| 1 | `ANTHROPIC_API_KEY` is not set; stored answers of the labeller's `label_version` came from another model; a stored part lacks a column; a batch answered for a text outside its record; after the ended batches are collected, `listing_text` holds text of another redaction version (`text labels refused: ...`; backfill Silver first, nothing is submitted); the record of a submitted batch already existed (`text labels failed: ...`); or, after the run's work is written, a collected batch had no succeeded request: the API credit is used up, the key is revoked or the model is refused. |
 | 2 | Usage error. |
 
 ### A new label version
 
 `LABEL_VERSION` in `src/enrichment/prompt.py` names the prompt, the schema and the model
-together. A change of any of them is a new version, never an edit: every text is pending again
-and is labelled anew, at the backlog's cost (below), while the old answers stay in place and
-Silver ignores them. An open batch of the old version is never collected. A labeller run refuses
-to write when the stored answers of its version came from another model. A new version needs a
-new evaluation first.
+together. A change of any of them is a new version, never an edit, and needs a new evaluation
+first. Silver serves `SERVED_LABEL_VERSION`, a second constant beside it, so a switch takes two
+commits:
+
+1. Raise `LABEL_VERSION`. Every text is pending again and is labelled anew, at the backlog's
+   cost (below), while Silver goes on serving the old answers. The labeller reads only the
+   answers of its own version.
+2. Once a labeller run prints `pending: 0` and `batches open: 0`, set `SERVED_LABEL_VERSION` to
+   the new version. The next Silver run serves the new answers; the old ones stay in place.
+
+An open batch of the old version is never collected. A labeller run refuses to write when the
+stored answers of its version came from another model.
+
+### Starting a labeller by hand
+
+The consumer starts at most one labeller, but nothing stops an operator from starting a second.
+List the running labeller tasks first (`aws ecs list-tasks --cluster <cluster> --family
+vlc-housing-silver-labeller --desired-status RUNNING`) and start one only if none is listed. A
+second one would not corrupt anything, since every object is written once, but it could submit
+the same texts twice.
 
 ### The key
 
@@ -614,7 +640,8 @@ no longer be read is closed with a part without a row, and its texts are submitt
 
 ### Turning the labeller off
 
-Set `labeller_enabled = false` and apply: no Silver task starts it any more. Silver goes on
+Set `labeller_enabled = false` and apply: the consumer's labeller variables are emptied and it
+starts no labeller any more. Silver goes on
 writing `listing_text_label` from the answers already stored. Open batches end at the provider
 and are collected once the labeller runs again, within 29 days.
 
@@ -695,6 +722,10 @@ daily 05:30 UTC Scheduler ─┘          │
                                       ▼
                       Fargate ARM64 task: --mode incremental --metrics
                                           --run-time-limit 1800
+                                      │ exit 0, no labeller running,
+                                      │ labeller_enabled
+                                      ▼
+                      Fargate ARM64 labeller task (not waited for)
 ```
 
 - **Why a queue.** A FIFO queue with one message group hands the consumer one batch at a time, so
@@ -719,8 +750,8 @@ daily 05:30 UTC Scheduler ─┘          │
     `Project = vlc-housing`, `Repository = LeopoldWalther/vlc-housing-oracle`,
     `Environment = prod`, `ManagedBy = terraform` and `Component = silver` (keys are
     case-sensitive). Fargate cost follows the running task's tags, not its definition's. The
-    consumer and the labeller's rule pass the definition's tags on to every task they start, so
-    the platform budget counts the tasks.
+    consumer passes the definition's tags on to every task it starts, Silver's and the
+    labeller's, so the platform budget counts the tasks.
 - **Image.** GitHub Actions builds the image on every push to `main` and publishes
     `ghcr.io/<owner>/vlc-housing-oracle-silver:<sha>`. A new image runs only after `silver_image`
     is set to its SHA tag and applied; `latest` is refused by validation. DuckDB's extensions
@@ -739,7 +770,7 @@ daily 05:30 UTC Scheduler ─┘          │
 | `label_model_id` | — | The Claude API model of the current `label_version`, `claude-haiku-5-5` for `tl3`. |
 | `label_api_key_parameter` | — | The name of the Parameter Store SecureString that holds the Claude API key. |
 | `label_max_texts` | `2000` | Most descriptions one labeller run submits. |
-| `labeller_enabled` | `false` | Whether a succeeded Silver task starts the labeller. Turn it on after the first batch of one text is checked. |
+| `labeller_enabled` | `false` | Whether the queue's consumer starts the labeller after a succeeded Silver task, unless one runs. Turn it on after the first batch of one text is checked. |
 | `alert_email` | — | Receives failure mail; confirm the SNS subscription once. |
 | `trigger_enabled` | `false` | Whether a landing commit queues a run. |
 | `catch_up_enabled` | `false` | Whether the daily catch-up queues a run. |
@@ -814,7 +845,7 @@ finishes, so both see the same commits. Compare counts only; never print rows of
 
 | Signal | Fires when | First step |
 | --- | --- | --- |
-| Task-failed rule | A Silver or labeller task stopped with a non-zero exit code or without its container exiting. | Read `/ecs/vlc-housing-silver`, stream prefix `silver/` or `labeller/`. Silver's exit 3 is a refusal: its line names the table and run, the days, or the versions; it is not retried, so every start that meets the same defect mails once. Silver's exit 1 is a failure with a traceback; the queue retries it. Silver's exit 124 is a run ended at its run-time limit, with every thread's stack in the log; the queue retries it. The labeller's codes are explained [above](#the-labeller-command). A failed labeller is not retried: the next succeeded Silver task starts it again. |
+| Task-failed rule | A Silver or labeller task stopped with a non-zero exit code or without its container exiting. | Read `/ecs/vlc-housing-silver`, stream prefix `silver/` or `labeller/`. Silver's exit 3 is a refusal: its line names the table and run, the days, or the versions; it is not retried, so every start that meets the same defect mails once. Silver's exit 1 is a failure with a traceback; the queue retries it. Silver's exit 124 is a run ended at its run-time limit, with every thread's stack in the log; the queue retries it. The labeller's codes are explained [above](#the-labeller-command). A failed labeller is not retried: the next succeeded Silver task starts it again. A labeller that could not be started at all raises in the consumer, so the queue retries the batch and, after three tries, the dead-letter alarm follows: read the consumer's log. |
 | `vlc-housing-silver-dead-letter` | A message reached the dead-letter queue: three starts in a row failed (exit 1, a task that never ran, or a run ended at its run-time limit, exit 124), or a manual backfill adopted while the mapping was enabled outlived the consumer's window. A refused run never reaches it. | See below. |
 | `vlc-housing-silver-pending-runs` (heartbeat) | For two days in a row, either no run published `PendingRuns` (no run is starting: the mapping is disabled, the starters are off, or the consumer fails before a task starts) or its smallest value stayed above 0 (runs keep failing or being refused). Missing data counts as a breach. | Check the consumer log `/aws/lambda/vlc-housing-silver-consumer`, then the last task log and its run line. |
 | `vlc-housing-silver-queue-age` | A queued message has waited six hours: the mapping is disabled or the consumer keeps failing. | Check the mapping's state and the consumer log. |

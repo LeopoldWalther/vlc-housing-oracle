@@ -14,6 +14,7 @@ from unittest import mock
 import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
+from botocore.exceptions import ClientError
 from pyiceberg.catalog.sql import SqlCatalog
 
 from src.enrichment.batches import BatchAnswer, BatchState
@@ -26,11 +27,15 @@ from src.enrichment.text_labels import (
     BatchResultError,
     CollectReport,
     LabelVersionError,
+    RedactionVersionError,
     SubmitReport,
     check_model,
+    check_redaction,
     collect_batches,
     main,
+    part_writer,
     pending_texts,
+    record_writer,
     stored_answers,
     submit_pending,
 )
@@ -196,6 +201,28 @@ class SchemaTest(unittest.TestCase):
         )
 
 
+class CheckRedactionTest(unittest.TestCase):
+    def texts(self, *versions: str) -> pa.Table:
+        return pa.table({"redaction_version": pa.array(list(versions), pa.string())})
+
+    def test_rows_of_the_code_s_version_pass(self) -> None:
+        with mock.patch("src.enrichment.text_labels.REDACTION_VERSION", "r2"):
+            check_redaction(self.texts("r2", "r2"))
+            check_redaction(self.texts())
+
+    def test_a_row_of_another_version_is_refused_naming_versions_only(self) -> None:
+        with (
+            mock.patch("src.enrichment.text_labels.REDACTION_VERSION", "r2"),
+            self.assertRaises(RedactionVersionError) as raised,
+        ):
+            check_redaction(self.texts("r1", "r2"))
+
+        message = str(raised.exception)
+        self.assertIn("r1", message)
+        self.assertIn("r2", message)
+        self.assertTrue(message.endswith("backfill Silver first"), message)
+
+
 ENDED_AT = datetime(2026, 11, 22, 4, 5, 6, tzinfo=UTC)
 NOW = datetime(2026, 11, 22, 9, 0, 0, tzinfo=UTC)
 
@@ -258,7 +285,7 @@ class CollectBatchesTest(unittest.TestCase):
 
         return collect_batches(open_batches, fake, write_part=write_part), parts
 
-    def test_two_valid_answers_and_one_invalid_give_one_part_of_two_rows(self) -> None:
+    def test_two_valid_answers_and_one_invalid_give_one_part_of_three_rows(self) -> None:
         fake = FakeBatches(
             {"b1": ended()},
             {
@@ -288,8 +315,21 @@ class CollectBatchesTest(unittest.TestCase):
         )
         part = parts["b1"]
         self.assertEqual(part.schema, ANSWER_SCHEMA_ARROW)
-        self.assertEqual(part.column("text_sha256").to_pylist(), sorted([h("b"), h("c")]))
+        self.assertEqual(part.column("text_sha256").to_pylist(), sorted([h("a"), h("b"), h("c")]))
         by_hash = {row["text_sha256"]: row for row in part.to_pylist()}
+        self.assertEqual(
+            {key: by_hash[h("a")][key] for key in ANSWER_SCHEMA_ARROW.names},
+            {
+                "text_sha256": h("a"),
+                "label_version": LABEL_VERSION,
+                "model_id": "model-a",
+                "renovation_state": None,
+                "is_auction": None,
+                "labeled_at": ENDED_AT,
+                "input_tokens": 100,
+                "output_tokens": 10,
+            },
+        )
         self.assertEqual(
             by_hash[h("c")],
             {
@@ -380,6 +420,94 @@ class CollectBatchesTest(unittest.TestCase):
         )
 
         self.assertEqual(order, ["b1", "b2"])
+
+    def test_a_batch_whose_part_exists_was_collected_by_another_run_and_counts_nothing(
+        self,
+    ) -> None:
+        fake = FakeBatches({"b1": ended()}, {"b1": [succeeded("a", TextLabel("original", False))]})
+
+        def write_part(batch_id: str, table: pa.Table) -> None:
+            raise FileExistsError(f"run={batch_id}/part-0.parquet exists")
+
+        report = collect_batches([record("b1", "a")], fake, write_part=write_part)
+
+        self.assertEqual(report, CollectReport())
+
+
+class FakeWriteOnceS3:
+    """Keeps put objects by bucket and key; a second put of a key fails as S3's IfNoneMatch does."""
+
+    def __init__(self) -> None:
+        self.objects: dict[tuple[str, str], bytes] = {}
+        self.calls: list[dict] = []
+
+    def put_object(self, Bucket: str, Key: str, Body: bytes, IfNoneMatch: str):  # noqa: N803 - boto3's spelling
+        self.calls.append({"Bucket": Bucket, "Key": Key, "IfNoneMatch": IfNoneMatch})
+        if (Bucket, Key) in self.objects:
+            raise ClientError(
+                {
+                    "Error": {
+                        "Code": "PreconditionFailed",
+                        "Message": "At least one of the pre-conditions you specified did not hold",
+                    }
+                },
+                "PutObject",
+            )
+        self.objects[(Bucket, Key)] = bytes(Body)
+
+
+class WriteOnceTest(unittest.TestCase):
+    def table(self) -> pa.Table:
+        return pa.Table.from_pylist(
+            [
+                {
+                    "text_sha256": h("a"),
+                    "label_version": LABEL_VERSION,
+                    "model_id": "model-a",
+                    "batch_id": "b1",
+                    "submitted_at": NOW,
+                }
+            ],
+            schema=BATCH_RECORD_SCHEMA_ARROW,
+        )
+
+    def test_an_s3_part_is_one_put_only_if_absent_and_a_second_is_refused(self) -> None:
+        s3 = FakeWriteOnceS3()
+        write = part_writer("s3://syn-bucket/labels", s3=s3)
+
+        write("b1", self.table())
+
+        key = f"labels/label_version={LABEL_VERSION}/run=b1/part-0.parquet"
+        self.assertEqual(s3.calls, [{"Bucket": "syn-bucket", "Key": key, "IfNoneMatch": "*"}])
+        written = pq.read_table(pa.BufferReader(s3.objects[("syn-bucket", key)]))
+        self.assertTrue(written.equals(self.table()))
+        with self.assertRaises(FileExistsError) as raised:
+            write("b1", self.table())
+        self.assertIn("run=b1/part-0.parquet", str(raised.exception))
+
+    def test_an_s3_record_goes_to_the_records_layout(self) -> None:
+        s3 = FakeWriteOnceS3()
+
+        record_writer("s3://syn-bucket/batches/", s3=s3)("b1", self.table())
+
+        self.assertEqual(
+            list(s3.objects),
+            [("syn-bucket", f"batches/label_version={LABEL_VERSION}/batch=b1/record.parquet")],
+        )
+
+    def test_a_second_local_write_of_one_object_is_refused(self) -> None:
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        write = record_writer(str(directory / "batches"))
+        write("b1", self.table())
+        path = (
+            directory / "batches" / f"label_version={LABEL_VERSION}" / "batch=b1" / "record.parquet"
+        )
+        before = path.read_bytes()
+
+        with self.assertRaises(FileExistsError):
+            write("b1", self.table().slice(0, 0))
+        self.assertEqual(path.read_bytes(), before)
+        self.assertTrue(pq.read_table(path).equals(self.table()))
 
 
 def pending_table(count: int) -> pa.Table:
@@ -662,7 +790,7 @@ class TextLabelCommandTest(unittest.TestCase):
             (report["batches collected"], report["labelled"], report["submitted"]),
             (1, len(texts), 0),
         )
-        stored = stored_answers(duckdb.connect(), str(self.labels))
+        stored = stored_answers(duckdb.connect(), str(self.labels), LABEL_VERSION)
         self.assertEqual(stored.num_rows, len(texts))
         before = self.files()
 
@@ -684,6 +812,49 @@ class TextLabelCommandTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(list(self.fake.submitted.values())[1], [texts[0]])
         self.assertEqual(self.report(output)["errored requests"], 1)
+
+    def test_an_invalid_answer_is_stored_and_its_text_not_sent_again(self) -> None:
+        self.run_main()
+        ((batch_id, texts),) = self.fake.submitted.items()
+        self.fake.end(batch_id)
+        invalid = self.fake.ended_answers[batch_id][0]
+        self.fake.ended_answers[batch_id][0] = BatchAnswer(
+            invalid.text_sha256, "succeeded", LabelResult(None, 120, 12)
+        )
+
+        code, output, _ = self.run_main()
+
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.fake.submitted), 1)
+        report = self.report(output)
+        self.assertEqual(
+            (report["invalid answers"], report["labelled"], report["pending"]),
+            (1, len(texts) - 1, 0),
+        )
+        stored = stored_answers(duckdb.connect(), str(self.labels), LABEL_VERSION)
+        self.assertEqual(stored.num_rows, len(texts))
+
+    def test_a_record_that_exists_already_fails_the_run_after_the_submit(self) -> None:
+        taken = self.batches_dir / f"label_version={LABEL_VERSION}" / "batch=msgbatch_01"
+        taken.mkdir(parents=True)
+        row = {
+            "text_sha256": sha("x"),
+            "label_version": LABEL_VERSION,
+            "model_id": "model-a",
+            "batch_id": "msgbatch_01",
+            "submitted_at": NOW,
+        }
+        pq.write_table(
+            pa.Table.from_pylist([row], schema=BATCH_RECORD_SCHEMA_ARROW),
+            taken / "record.parquet",
+        )
+
+        code, _, error = self.run_main()
+
+        self.assertEqual(code, 1)
+        self.assertTrue(error.startswith("text labels failed: "), error)
+        self.assertIn("batch=msgbatch_01/record.parquet", error)
+        self.assertEqual(pq.read_table(taken / "record.parquet").num_rows, 1)
 
     def test_a_cap_leaves_the_rest_for_the_next_run(self) -> None:
         code, output, _ = self.run_main(max_texts=1)
@@ -719,8 +890,48 @@ class TextLabelCommandTest(unittest.TestCase):
                 location.parent.mkdir(parents=True, exist_ok=True)
                 if location.name == "empty":
                     location.mkdir()
-                stored = stored_answers(connection, str(location))
+                stored = stored_answers(connection, str(location), LABEL_VERSION)
                 self.assertEqual((stored.num_rows, stored.schema), (0, ANSWER_SCHEMA_ARROW))
+
+    def test_stored_answers_reads_only_the_given_version(self) -> None:
+        row = {
+            "text_sha256": sha("x"),
+            "label_version": LABEL_VERSION,
+            "model_id": "model-a",
+            "renovation_state": "original",
+            "is_auction": False,
+            "labeled_at": ENDED_AT,
+            "input_tokens": 1,
+            "output_tokens": 1,
+        }
+        for version, table in (
+            (LABEL_VERSION, pa.Table.from_pylist([row], schema=ANSWER_SCHEMA_ARROW)),
+            ("tl2", ANSWER_SCHEMA_ARROW.empty_table().drop_columns(["model_id"])),
+        ):
+            part = self.labels / f"label_version={version}" / "run=msgbatch_x" / "part-0.parquet"
+            part.parent.mkdir(parents=True)
+            pq.write_table(table, part)
+
+        stored = stored_answers(duckdb.connect(), str(self.labels), LABEL_VERSION)
+
+        self.assertEqual(stored.to_pylist(), [row])
+
+    def test_text_of_another_redaction_version_is_refused_after_collecting(self) -> None:
+        self.run_main()
+        ((batch_id, _),) = self.fake.submitted.items()
+        self.fake.end(batch_id)
+
+        with mock.patch("src.enrichment.text_labels.REDACTION_VERSION", "r3"):
+            code, output, error = self.run_main()
+
+        self.assertEqual(code, 1)
+        self.assertIn(
+            f"labels/label_version={LABEL_VERSION}/run={batch_id}/part-0.parquet", self.files()
+        )
+        self.assertEqual(len(self.fake.submitted), 1)
+        self.assertTrue(error.startswith("text labels refused: "), error)
+        self.assertIn("r3", error)
+        self.assertEqual(output, "")
 
     def test_a_part_without_a_column_exits_1_naming_the_part_and_the_column(self) -> None:
         part = self.labels / f"label_version={LABEL_VERSION}" / "run=msgbatch_x" / "part-0.parquet"

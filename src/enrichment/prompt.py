@@ -8,6 +8,12 @@ from src.enrichment.labeler import RENOVATION_STATES
 
 LABEL_VERSION = "tl3"
 
+# The version Silver joins. It differs from LABEL_VERSION only during a switch, which takes two
+# commits: the first raises LABEL_VERSION, so the labeller answers every text anew while Silver
+# keeps serving the old answers; the second sets SERVED_LABEL_VERSION to the new version once the
+# labeller reports "pending: 0" and "batches open: 0". A table is never emptied by a new version.
+SERVED_LABEL_VERSION = "tl3"
+
 ANSWER_TOOL_NAME = "record_text_label"
 
 ANSWER_SCHEMA = {

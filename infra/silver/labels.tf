@@ -1,5 +1,6 @@
-# The text labeller (ADR 0005): a second task definition on the Silver cluster and image, started
-# when a Silver task ends with exit code 0. Each run collects the message batches that have ended
+# The text labeller (ADR 0005): a second task definition on the Silver cluster and image. The
+# queue consumer (queue.tf) starts it after a Silver task ends with exit code 0, unless one runs,
+# so at most one labeller runs at a time. Each run collects the message batches that have ended
 # and submits the pending sale descriptions as one new batch; it never waits for a batch.
 #
 # The Claude API key is a SecureString in the Parameter Store that the operator creates by hand.
@@ -58,9 +59,22 @@ data "aws_iam_policy_document" "labeller_task" {
   }
 
   statement {
-    sid       = "ReadWriteAnswersAndBatchRecords"
-    actions   = ["s3:GetObject", "s3:PutObject"]
+    sid       = "ReadAnswersAndBatchRecords"
+    actions   = ["s3:GetObject"]
     resources = ["${local.bucket_arn}/${local.label_answers}/*", "${local.bucket_arn}/${local.label_batches}/*"]
+  }
+
+  # An answer or a record is written once: a write without If-None-Match: * is denied, so no run
+  # can replace what another wrote, whatever its code does.
+  statement {
+    sid       = "WriteAnswersAndBatchRecordsOnce"
+    actions   = ["s3:PutObject"]
+    resources = ["${local.bucket_arn}/${local.label_answers}/*", "${local.bucket_arn}/${local.label_batches}/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "s3:if-none-match"
+      values   = ["*"]
+    }
   }
 
   statement {
@@ -139,108 +153,4 @@ resource "aws_ecs_task_definition" "labeller" {
       }
     }
   ])
-}
-
-# --- Start rule: a Silver task that ended with exit code 0. -------------------------------------------
-
-# The group names the Silver family: a rule on the cluster alone would let a finished labeller
-# start the next one without end.
-resource "aws_cloudwatch_event_rule" "labeller" {
-  name        = local.labeller_name
-  description = "A Silver task succeeded: run the text labeller."
-  state       = var.labeller_enabled ? "ENABLED" : "DISABLED"
-
-  event_pattern = jsonencode({
-    source      = ["aws.ecs"]
-    detail-type = ["ECS Task State Change"]
-    detail = {
-      clusterArn = [aws_ecs_cluster.silver.arn]
-      group      = ["family:${aws_ecs_task_definition.silver.family}"]
-      lastStatus = ["STOPPED"]
-      stopCode   = ["EssentialContainerExited"]
-      containers = { exitCode = [0] }
-    }
-  })
-}
-
-data "aws_iam_policy_document" "events_assume" {
-  statement {
-    actions = ["sts:AssumeRole"]
-    principals {
-      type        = "Service"
-      identifiers = ["events.amazonaws.com"]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "aws:SourceAccount"
-      values   = [local.account_id]
-    }
-  }
-}
-
-resource "aws_iam_role" "labeller_start" {
-  name               = "${local.labeller_name}-start"
-  assume_role_policy = data.aws_iam_policy_document.events_assume.json
-}
-
-data "aws_iam_policy_document" "labeller_start" {
-  statement {
-    sid       = "StartTheLabeller"
-    actions   = ["ecs:RunTask"]
-    resources = [local.labeller_definitions]
-    condition {
-      test     = "ArnEquals"
-      variable = "ecs:cluster"
-      values   = [aws_ecs_cluster.silver.arn]
-    }
-  }
-
-  # Passing the definition's tags on to the task needs the right to tag it, only while starting it.
-  statement {
-    sid       = "TagTheLabellerItStarts"
-    actions   = ["ecs:TagResource"]
-    resources = ["arn:${local.partition}:ecs:${var.region}:${local.account_id}:task/${aws_ecs_cluster.silver.name}/*"]
-    condition {
-      test     = "StringEquals"
-      variable = "ecs:CreateAction"
-      values   = ["RunTask"]
-    }
-  }
-
-  statement {
-    sid       = "HandTheLabellerItsRoles"
-    actions   = ["iam:PassRole"]
-    resources = [aws_iam_role.labeller_task.arn, aws_iam_role.labeller_execution.arn]
-    condition {
-      test     = "StringEquals"
-      variable = "iam:PassedToService"
-      values   = ["ecs-tasks.amazonaws.com"]
-    }
-  }
-}
-
-resource "aws_iam_role_policy" "labeller_start" {
-  name   = "run-the-labeller"
-  role   = aws_iam_role.labeller_start.id
-  policy = data.aws_iam_policy_document.labeller_start.json
-}
-
-resource "aws_cloudwatch_event_target" "labeller" {
-  rule     = aws_cloudwatch_event_rule.labeller.name
-  arn      = aws_ecs_cluster.silver.arn
-  role_arn = aws_iam_role.labeller_start.arn
-
-  ecs_target {
-    task_definition_arn = aws_ecs_task_definition.labeller.arn
-    launch_type         = "FARGATE"
-    task_count          = 1
-    # Fargate cost follows the running task's tags; the definition carries the project's.
-    propagate_tags = "TASK_DEFINITION"
-
-    network_configuration {
-      subnets          = data.aws_subnets.default.ids
-      security_groups  = [aws_security_group.silver.id]
-      assign_public_ip = true
-    }
-  }
 }

@@ -65,7 +65,8 @@ landing contract. Everything after the contract is here.
     runs against the contract, replaces the day partitions they touch, recomputes the affected
     listings and the inferred labels, and writes the ingest log last. A rerun writes the same
     rows.
-5. **Label.** When a Silver task exits with code 0, the labeller sends the redacted sale
+5. **Label.** When a Silver task exits with code 0, the queue's consumer starts the labeller,
+    one at a time. It sends the redacted sale
     descriptions without an answer to the Claude API as one message batch and stores the answers
     as immutable Parquet. Silver joins them by text hash; it never calls a model.
 6. **Gold and consumers.** Planned: plain Parquet that a browser reads over HTTP.
