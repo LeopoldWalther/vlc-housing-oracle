@@ -1,7 +1,7 @@
 # FEATURE-017 — Labeller run safety: a served version, one run at a time, stable answers
 
-**Status:** 🟡 In progress · **Effort:** M (~10h) · **Priority:** High
-**Branch root:** `feature/labeller-run-safety` · **Created:** 2026-11-22 · **Updated:** 2026-12-10
+**Status:** 🟢 Complete · **Effort:** M (~10h) · **Priority:** High
+**Branch root:** `feature/labeller-run-safety` · **Created:** 2026-11-22 · **Updated:** 2026-12-14
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-017.md`).
 > Implemented by `implementer` from `dev/plans/technical/FEATURE-017-technical-plan.yaml`.
@@ -270,3 +270,8 @@ the same way ever after.
 - **2026-12-10** — Tasks 1.1 to 4.1 implemented on `feature/labeller-run-safety/integration`,
     one TDD commit each, merged with `--no-ff`. Tasks 4.2 (apply, after the FEATURE-016 silence
     drill) and 4.3 (first batch of one text) are the operator's, each with the owner's approval.
+- **2026-12-13** — Applied with the owner's approval (task 4.2), in two steps because the first
+    apply left `silver_image` unchanged. Three labeller runs by hand with one text each (task
+    4.3): the conditional write passes the role, every batch has one record and one part, every
+    run exited 0. Recorded in `dev/plans/implementations/FEATURE-017-labeller-run-safety.md`.
+    The feature is complete; the labeller stays off until `labeller_enabled` is set.

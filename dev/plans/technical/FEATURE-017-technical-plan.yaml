@@ -457,7 +457,7 @@ technical_plan:
         target, the starter role and its policy destroyed; the consumer (code and environment),
         its policy and the labeller task policy changed; new task definition revisions from the
         image; nothing else destroyed. Apply with labeller_enabled still false. Record counts only.
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.5
       depends_on: ["4.1"]
@@ -490,7 +490,7 @@ technical_plan:
         FEATURE-012 task 4.3, the labeller task run by hand with --max-texts 1 after checking that
         no labeller runs: the record exists (the conditional write passed the role); a run after
         the batch's end writes the part; a third run writes nothing and exits 0. Counts only.
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.5
       depends_on: ["4.2"]

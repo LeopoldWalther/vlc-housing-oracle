@@ -35,3 +35,22 @@ private repository for account-wide resources. That repository changed the budge
 the convention's `Project` value, and keeps the old lower-case key in it until the end of
 December so this month's costs stay in the budget. `infra/silver/budget.tf` now holds only the
 `removed` blocks of that hand-over.
+
+## Silence drill (task 4.3, not passed)
+
+The consumer's event source mapping was disabled on 2026-12-08 at 19:59 UTC, after a week's
+walk, and enabled again by the drill's 72-hour bound on 2026-12-11 at 20:01 UTC.
+
+| Check | Result |
+|---|---|
+| Queue-age alarm | ALARM on 2026-12-09 at 11:33 UTC, 15.6 h after the mapping was disabled; the data point that crossed the threshold was 21,639 s against 21,600 s |
+| Heartbeat alarm (`pending-runs`) | stayed OK for the whole drill; its last state change dates from 2026-10-22 |
+| `PendingRuns` data points | the last on 2026-12-08 at 05:00 UTC; none from 2026-12-09 to the end of the drill |
+| Catch-up after the mapping was enabled | one Silver task, 28 s, exit code 0; the queue and the dead-letter queue empty |
+| Alarms on 2026-12-13 | all OK; the queue-age alarm cleared after the catch-up |
+
+The heartbeat alarm has `treat_missing_data` `breaching`, a one-day period and two of two
+evaluation periods, yet two complete days without a data point did not raise it, and its state
+reason still names missing data treated as not breaching. The first criterion of task 4.3 is not
+met, so the task stays open: why CloudWatch did not evaluate the missing days as breaching is a
+finding of its own, to be explained and fixed before the drill is repeated.
