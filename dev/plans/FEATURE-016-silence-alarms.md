@@ -1,7 +1,7 @@
 # FEATURE-016 — Alarms for silence, a run-time limit and run telemetry
 
 **Status:** 🟡 In progress · **Effort:** M (~10h) · **Priority:** High
-**Branch root:** `feature/silence-alarms` · **Created:** 2026-11-22 · **Updated:** 2026-12-07
+**Branch root:** `feature/silence-alarms` · **Created:** 2026-11-22 · **Updated:** 2026-12-14
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-016.md`).
 > Implemented by `implementer` from `dev/plans/technical/FEATURE-016-technical-plan.yaml`.
@@ -335,3 +335,7 @@ claim below was checked against the code on that day.
 - **2026-12-01** — Deployed with the owner's approval (task 4.2); the first run line followed on
     2026-12-02. The budget and its tag activations left this stack with FEATURE-025 on
     2026-12-06. Recorded in `dev/plans/implementations/FEATURE-016-silence-alarms.md`.
+- **2026-12-11** — Silence drill (task 4.3) from 2026-12-08 to 2026-12-11: the queue-age alarm
+    fired after 15.6 h and cleared after the catch-up, which exited 0; the heartbeat alarm never
+    fired, though no `PendingRuns` data point arrived for three days. The task stays open until
+    that is explained and fixed. Recorded in the implementation note.
