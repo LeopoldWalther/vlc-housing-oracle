@@ -121,16 +121,49 @@ class TestTexts(unittest.TestCase):
         self.assertIn("redaction version", labeller)
 
 
+def nested(text: str, head: str) -> list[str]:
+    """Every block that opens with ``head {`` inside ``text``, braces included."""
+    blocks = []
+    for opening in re.finditer(rf"^\s*{re.escape(head)} \{{", text, re.MULTILINE):
+        depth = 0
+        for position in range(opening.end() - 1, len(text)):
+            depth += {"{": 1, "}": -1}.get(text[position], 0)
+            if depth == 0:
+                blocks.append(text[opening.start() : position + 1])
+                break
+    return blocks
+
+
 class TestHeartbeat(unittest.TestCase):
     def test_the_pending_runs_alarm_mails_when_silver_falls_silent_for_two_days(self) -> None:
         alarm = block("alerts.tf", 'resource "aws_cloudwatch_metric_alarm" "pending_runs"')
 
-        self.assertEqual("86400", setting(alarm, "period"))
         self.assertEqual("2", setting(alarm, "evaluation_periods"))
         self.assertEqual("2", setting(alarm, "datapoints_to_alarm"))
         self.assertEqual('"breaching"', setting(alarm, "treat_missing_data"))
-        self.assertEqual('"Minimum"', setting(alarm, "statistic"))
+        self.assertEqual('"GreaterThanThreshold"', setting(alarm, "comparison_operator"))
         self.assertEqual("0", setting(alarm, "threshold"))
+
+    def test_a_silent_day_counts_as_one_pending_run(self) -> None:
+        # CloudWatch ignores treat_missing_data while the wider range it reads for a one-day
+        # period holds real data points, so the alarm fills missing days itself.
+        alarm = block("alerts.tf", 'resource "aws_cloudwatch_metric_alarm" "pending_runs"')
+        queries = nested(alarm, "metric_query")
+        filled = [
+            query for query in queries if re.search(r'expression\s*=\s*"FILL\(m, 1\)"', query)
+        ]
+        if not filled:
+            raise AssertionError("no metric_query with FILL(m, 1)")
+        metric = next(query for query in queries if setting(query, "id") == '"m"')
+
+        self.assertEqual("true", setting(filled[0], "return_data"))
+        self.assertEqual('"PendingRuns"', setting(metric, "metric_name"))
+        self.assertEqual("local.name", setting(metric, "namespace"))
+        self.assertEqual('"Minimum"', setting(metric, "stat"))
+        self.assertEqual("86400", setting(metric, "period"))
+        self.assertNotRegex(
+            alarm.split("metric_query")[0], r"\n  (metric_name|namespace|statistic|period) "
+        )
 
     def test_its_description_names_both_readings(self) -> None:
         alarm = block("alerts.tf", 'resource "aws_cloudwatch_metric_alarm" "pending_runs"')
