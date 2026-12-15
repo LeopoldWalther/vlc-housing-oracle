@@ -1,7 +1,7 @@
 # FEATURE-017 — Labeller run safety: a served version, one run at a time, stable answers
 
-**Status:** 🟢 Complete · **Effort:** M (~10h) · **Priority:** High
-**Branch root:** `feature/labeller-run-safety` · **Created:** 2026-11-22 · **Updated:** 2026-12-14
+**Status:** 🟡 In progress · **Effort:** M (~10h) · **Priority:** High
+**Branch root:** `feature/labeller-run-safety` · **Created:** 2026-11-22 · **Updated:** 2026-12-15
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-017.md`).
 > Implemented by `implementer` from `dev/plans/technical/FEATURE-017-technical-plan.yaml`.
@@ -178,6 +178,16 @@ the same way ever after.
     $0.05).** This is the first batch of FEATURE-012 task 4.3, run by hand with `--max-texts 1`:
     the record exists, a run after the batch's end writes the part, a third run writes nothing
     and exits 0. Counts only, recorded in `dev/plans/implementations/`.
+- [x] **4.4 A batch the API does not know.** RED (`tests/test_enrichment_claude_api.py`):
+    `ClaudeApiBatches.state` of a batch whose retrieval raises the SDK's `NotFoundError` is
+    ended, without an end time, not readable; `collect_batches` then closes it with a part
+    without a row and its texts are submitted again. Found at the key change of 2026-12-15: the
+    new key belongs to another Console organization, which cannot see the open batch submitted
+    with the old one, so every run would fail on it. Runbook: the key section says so.
+- [ ] **4.5 Deploy and one text (operator, with the owner's explicit approval; $0 apply, paid
+    run at most $0.05).** Pin `silver_image` to the merge commit, apply (only the task
+    definitions change), then one labeller run by hand with `--max-texts 1` on the new key: the
+    old batch is closed with an empty part and one new batch is submitted; exit 0.
 
 ## Files
 
@@ -275,3 +285,7 @@ the same way ever after.
     4.3): the conditional write passes the role, every batch has one record and one part, every
     run exited 0. Recorded in `dev/plans/implementations/FEATURE-017-labeller-run-safety.md`.
     The feature is complete; the labeller stays off until `labeller_enabled` is set.
+- **2026-12-15** — The API key was replaced by one of the Console organization that now holds
+    the Team plan's API credit. That organization cannot see batch 3, submitted with the old key,
+    and the labeller fails on any batch it cannot retrieve. Tasks 4.4 (close a batch the API does
+    not know; its one text is submitted again) and 4.5 (deploy and one text) added.

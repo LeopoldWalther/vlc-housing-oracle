@@ -221,3 +221,22 @@ answered the plan's open questions at review, each with the plan's recommendatio
 ## Next step
 
 Run `/implementer FEATURE-017`.
+
+## Addendum 2026-12-15 — a batch of another organization
+
+- **Finding (High, found before a run).** The API key was replaced by one of the Console
+    organization that holds the Team plan's API credit. Batches are scoped to an organization,
+    so the open batch submitted with the old key is unknown to the new one: `retrieve` raises
+    `NotFoundError`, which `collect_batches` does not catch, and every run would exit with a
+    traceback before submitting anything. No data is lost, but the labeller is stuck.
+- **Fix accepted (task 4.4).** `ClaudeApiBatches.state` maps `NotFoundError`, and only it, to
+    an ended batch whose results cannot be read, the existing path for results past their
+    retention: a part without a row closes the batch and its texts are submitted again.
+    Rejected: collecting with the old key first (needs the old key back in the Parameter Store
+    and two more manual steps; it remains the cheaper path when the old key is at hand, and the
+    runbook says so).
+- **Residual risk.** A wrong key pointed at the right organization still fails with an
+    authentication error, as before; a key of a wrong organization closes every open batch and
+    pays for its texts again. The run's report shows such batches as collected with no label.
+- **Tasks:** 4.4 (code, test, runbook) and 4.5 (deploy and one text) added.
+- **Verdict:** ✅ Approved for 4.4 and 4.5.
