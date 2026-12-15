@@ -1,7 +1,7 @@
 # FEATURE-016 — Alarms for silence, a run-time limit and run telemetry
 
 **Status:** 🟡 In progress · **Effort:** M (~10h) · **Priority:** High
-**Branch root:** `feature/silence-alarms` · **Created:** 2026-11-22 · **Updated:** 2026-12-14
+**Branch root:** `feature/silence-alarms` · **Created:** 2026-11-22 · **Updated:** 2026-12-15
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-016.md`).
 > Implemented by `implementer` from `dev/plans/technical/FEATURE-016-technical-plan.yaml`.
@@ -118,6 +118,12 @@ claim below was checked against the code on that day.
         two days no run ended with nothing pending, whatever the cause. A healthy day holds a
         zero from the 05:30 run, so no period alignment gives a false alarm. Detection: two
         to three days.
+        **Corrected 2026-12-15 (task 3.5):** the drill of 4.3 showed that missing data alone
+        never raises it. For a one-day period CloudWatch reads more periods than it evaluates,
+        and while that wider range holds at least two real data points it ignores
+        `treat_missing_data`. The alarm therefore evaluates the expression
+        `FILL(PendingRuns, 1)`: a day without a data point counts as one pending run, so it
+        breaches whatever lies further back. Statistic, period, threshold and two of two stay.
     - **Queue age.** A new alarm on `AWS/SQS` `ApproximateAgeOfOldestMessage` of the main queue:
         `Maximum` over 300 s above 21,600 s, missing data not breaching. It restores the six hours
         FEATURE-004 promised for a mapping left disabled.
@@ -203,6 +209,11 @@ claim below was checked against the code on that day.
     and one cost-allocation tag resource per filtered key; fails, no such file. GREEN: the
     resources and the two variables. The phase ends with `terraform fmt -check` and `validate`
     green.
+- [ ] **3.5 Heartbeat on filled days (added 2026-12-15).** RED: the `pending_runs` block has
+    a `metric_query` whose expression is `FILL(m, 1)` and returns the data, over a query `m` of
+    `PendingRuns`, `Minimum`, 86,400 s; no top-level metric; fails, the block names the metric
+    directly. GREEN: the block and its comment; the runbook's alarm row says why missing days
+    are filled.
 
 ### Phase 4 — Documentation and operation
 
@@ -224,6 +235,9 @@ claim below was checked against the code on that day.
     the event source mapping until both mails have arrived, at most 72 hours: the queue-age mail
     six hours after the next 05:30 message, the heartbeat mail within three days. Enable the
     mapping; both clear and Silver catches up. Record the times. **Upper bound: $0.01.**
+- [ ] **4.5 Deploy the heartbeat fix (operator, needs approval; added 2026-12-15).** Plan from
+    `main` after 3.5 is merged: only `pending_runs` changes, in place. Apply. The alarm stays
+    `OK` after the next 05:30 run. Then 4.3 is repeated. **Upper bound: $0.00 recurring.**
 - [ ] **4.4 Cost statement (after one full weekly walk on the new image).** Replace
     `docs/silver-rebuild.md:782-787` by a table per component: Fargate from the durations and
     run counts of the telemetry, the public address, both custom metrics and all alarms under
@@ -339,3 +353,7 @@ claim below was checked against the code on that day.
     fired after 15.6 h and cleared after the catch-up, which exited 0; the heartbeat alarm never
     fired, though no `PendingRuns` data point arrived for three days. The task stays open until
     that is explained and fixed. Recorded in the implementation note.
+- **2026-12-15** — Cause found: CloudWatch ignores `treat_missing_data` while the wider range it
+    reads for a one-day period holds real data points. Tasks 3.5 (the heartbeat evaluates
+    `FILL(PendingRuns, 1)`) and 4.5 (deploy it) added; 4.3 is repeated after 4.5. Over the
+    drill's days the expression gives 0, 1, 1, 0, so the fixed alarm would have fired.

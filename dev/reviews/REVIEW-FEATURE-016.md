@@ -214,3 +214,23 @@ technical plan is emitted with the corrections below.
 ## Next step
 
 Run `/implementer FEATURE-016` after PR #37 is merged.
+
+## Addendum 2026-12-15 — the heartbeat after the first drill
+
+- **Finding (High, confirmed in production).** The drill of task 4.3 (2026-12-08 to 12-11)
+    left the heartbeat `OK` for three days without a `PendingRuns` data point. Cause, per the
+    CloudWatch documentation on missing data: the alarm reads more periods than it evaluates,
+    and while that range holds at least as many real data points as evaluation periods,
+    `treat_missing_data` is ignored. The plan's claim "missing data counts as a breach" was
+    unverified and is wrong for this alarm; the test of 3.1 asserted configuration, not
+    behaviour.
+- **Fix accepted (task 3.5).** The alarm evaluates `FILL(m, 1)` over `PendingRuns`, `Minimum`,
+    one day. Evidence: `GetMetricData` with that expression over the drill's days returns 0, 1,
+    1, 0, so two consecutive breaching days exist and the alarm would have fired. The cost is
+    unchanged (one metric per alarm). Rejected: hourly periods with 48 of 48 (works, harder to
+    read); a wall-clock evaluation window (avoids the wider range, but its Terraform support is
+    unverified).
+- **Residual risk.** That the alarm transitions on the filled values is shown only by the
+    repeated drill after 4.5; until then the queue-age alarm covers a disabled mapping.
+- **Tasks:** 3.5 (code, test, runbook row) and 4.5 (deploy, $0) added; 4.3 now depends on 4.5.
+- **Verdict:** ✅ Approved for 3.5 and 4.5.
