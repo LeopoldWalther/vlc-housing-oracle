@@ -5,6 +5,9 @@ import unittest
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
+import anthropic
+import httpx2
+
 from src.enrichment.batches import BatchAnswer, BatchState
 from src.enrichment.claude_api import (
     MAX_OUTPUT_TOKENS,
@@ -100,7 +103,7 @@ class ClaudeApiTextLabelerTest(unittest.TestCase):
 
 
 class FakeBatches:
-    def __init__(self, batch: SimpleNamespace | None = None, entries=()) -> None:
+    def __init__(self, batch: SimpleNamespace | Exception | None = None, entries=()) -> None:
         self.batch = batch
         self.entries = list(entries)
         self.created: list[list[dict]] = []
@@ -112,6 +115,8 @@ class FakeBatches:
 
     def retrieve(self, batch_id: str) -> SimpleNamespace:
         self.asked.append(("retrieve", batch_id))
+        if isinstance(self.batch, Exception):
+            raise self.batch
         return self.batch
 
     def results(self, batch_id: str):
@@ -175,6 +180,19 @@ class ClaudeApiBatchesTest(unittest.TestCase):
 
                 self.assertEqual(state, expected)
                 self.assertEqual(fake.asked, [("retrieve", "batch-7")])
+
+    def test_a_batch_the_api_does_not_know_has_ended_without_readable_results(self) -> None:
+        # A key of another organization, or a batch deleted there: nothing can ever be read again.
+        request = httpx2.Request("GET", "https://api.anthropic.com/v1/messages/batches/batch-7")
+        unknown = anthropic.NotFoundError(
+            "not found", response=httpx2.Response(404, request=request), body=None
+        )
+        fake = FakeBatches(unknown)
+
+        state = ClaudeApiBatches(batches_client(fake), "model-x").state("batch-7")
+
+        self.assertEqual(state, BatchState(ended=True, ended_at=None, readable=False))
+        self.assertEqual(fake.asked, [("retrieve", "batch-7")])
 
     def test_the_answers_of_a_batch_by_hash(self) -> None:
         entries = [

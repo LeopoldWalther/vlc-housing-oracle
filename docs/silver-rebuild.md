@@ -620,6 +620,9 @@ the same texts twice.
   (`aws ssm put-parameter --name <parameter> --type SecureString --overwrite --value ...`, read
   from a prompt, never typed into a command line that the history keeps), and revoke the old
   key. The next task reads the new one; nothing is applied.
+- A key of another Console organization cannot see the batches submitted with the old one. Their
+  answers are lost: the next run closes each such batch with a part without a row and submits its
+  texts again, so they are paid twice. Collect open batches before such a change where possible.
 
 ### The API credit
 
@@ -636,7 +639,8 @@ requests and answers stay readable through the API for 29 days after its creatio
 ([batch processing](https://platform.claude.com/docs/en/build-with-claude/batch-processing));
 everything sent is kept under the retention of Anthropic's
 [commercial terms](https://www.anthropic.com/legal/commercial-terms). A batch whose results can
-no longer be read is closed with a part without a row, and its texts are submitted again.
+no longer be read, or that the API does not know, is closed with a part without a row, and its
+texts are submitted again.
 
 ### Turning the labeller off
 
