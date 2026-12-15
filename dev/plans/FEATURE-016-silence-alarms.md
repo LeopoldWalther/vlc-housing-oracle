@@ -209,7 +209,7 @@ claim below was checked against the code on that day.
     and one cost-allocation tag resource per filtered key; fails, no such file. GREEN: the
     resources and the two variables. The phase ends with `terraform fmt -check` and `validate`
     green.
-- [ ] **3.5 Heartbeat on filled days (added 2026-12-15).** RED: the `pending_runs` block has
+- [x] **3.5 Heartbeat on filled days (added 2026-12-15).** RED: the `pending_runs` block has
     a `metric_query` whose expression is `FILL(m, 1)` and returns the data, over a query `m` of
     `PendingRuns`, `Minimum`, 86,400 s; no top-level metric; fails, the block names the metric
     directly. GREEN: the block and its comment; the runbook's alarm row says why missing days

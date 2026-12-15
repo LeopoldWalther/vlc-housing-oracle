@@ -555,7 +555,7 @@ technical_plan:
         m = PendingRuns, Minimum, 86400 s: a day without a data point counts as one pending run.
         Threshold, comparison, two of two, the description and the name stay. The runbook's
         alarm row says why missing days are filled.
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.5
       depends_on: ["4.2"]
