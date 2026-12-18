@@ -8,6 +8,8 @@ environment variable ``ANTHROPIC_API_KEY``; no key is ever an argument here.
 import json
 from collections.abc import Iterator, Sequence
 
+import anthropic
+
 from src.enrichment.batches import BatchAnswer, BatchState
 from src.enrichment.labeler import LabelResult, label_from_answer
 from src.enrichment.prompt import ANSWER_SCHEMA, SYSTEM_PROMPT
@@ -75,7 +77,15 @@ class ClaudeApiBatches:
         return self._batches.create(requests=requests).id
 
     def state(self, batch_id: str) -> BatchState:
-        batch = self._batches.retrieve(batch_id)
+        """A batch the API does not know has ended with results that can never be read.
+
+        That is a batch of another organization, after the key changed, or one deleted there; its
+        texts are then sent again instead of every later run failing on it.
+        """
+        try:
+            batch = self._batches.retrieve(batch_id)
+        except anthropic.NotFoundError:
+            return BatchState(ended=True, ended_at=None, readable=False)
         ended = batch.processing_status == "ended"
         return BatchState(
             ended=ended,
