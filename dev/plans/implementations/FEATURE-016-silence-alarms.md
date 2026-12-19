@@ -54,3 +54,18 @@ evaluation periods, yet two complete days without a data point did not raise it,
 reason still names missing data treated as not breaching. The first criterion of task 4.3 is not
 met, so the task stays open: why CloudWatch did not evaluate the missing days as breaching is a
 finding of its own, to be explained and fixed before the drill is repeated.
+
+## Heartbeat fix deployed (task 4.5)
+
+Applied with the owner's approval on 2026-12-18, together with the image of FEATURE-017 task 4.4,
+so the plan held more than the alarm.
+
+| Check | Result |
+|---|---|
+| Plan | 2 to add, 3 to change, 2 to destroy: `pending_runs` updated in place; a new revision of each task definition for the new image; the consumer and its policy taking the new revisions |
+| Apply | 2 added, 2 changed, 2 destroyed; the consumer's policy came out unchanged |
+| Plan after the apply | no changes |
+| The alarm's queries | `filled = FILL(m, 1)` returns the data; `m` is `PendingRuns`, `Minimum`, one day |
+| After the run of 2026-12-19 | `PendingRuns` 0; the alarm `OK` |
+
+The repeated drill (task 4.3) began on 2026-12-19 at 19:57 UTC.

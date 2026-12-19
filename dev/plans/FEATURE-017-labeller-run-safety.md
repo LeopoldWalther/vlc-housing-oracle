@@ -1,7 +1,7 @@
 # FEATURE-017 — Labeller run safety: a served version, one run at a time, stable answers
 
-**Status:** 🟡 In progress · **Effort:** M (~10h) · **Priority:** High
-**Branch root:** `feature/labeller-run-safety` · **Created:** 2026-11-22 · **Updated:** 2026-12-15
+**Status:** 🟢 Complete · **Effort:** M (~10h) · **Priority:** High
+**Branch root:** `feature/labeller-run-safety` · **Created:** 2026-11-22 · **Updated:** 2026-12-19
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-017.md`).
 > Implemented by `implementer` from `dev/plans/technical/FEATURE-017-technical-plan.yaml`.
@@ -184,7 +184,7 @@ the same way ever after.
     without a row and its texts are submitted again. Found at the key change of 2026-12-15: the
     new key belongs to another Console organization, which cannot see the open batch submitted
     with the old one, so every run would fail on it. Runbook: the key section says so.
-- [ ] **4.5 Deploy and one text (operator, with the owner's explicit approval; $0 apply, paid
+- [x] **4.5 Deploy and one text (operator, with the owner's explicit approval; $0 apply, paid
     run at most $0.05).** Pin `silver_image` to the merge commit, apply (only the task
     definitions change), then one labeller run by hand with `--max-texts 1` on the new key: the
     old batch is closed with an empty part and one new batch is submitted; exit 0.
@@ -289,3 +289,7 @@ the same way ever after.
     the Team plan's API credit. That organization cannot see batch 3, submitted with the old key,
     and the labeller fails on any batch it cannot retrieve. Tasks 4.4 (close a batch the API does
     not know; its one text is submitted again) and 4.5 (deploy and one text) added.
+- **2026-12-19** — Task 4.4's image applied on 2026-12-18 with the owner's approval (task 4.5).
+    Run 4 closed the unknown batch with a part without a row and submitted one text on the new
+    key; run 5 collected it, labelled. Both exited 0. The feature is complete again; the labeller
+    stays off until `labeller_enabled` is set.

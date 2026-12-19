@@ -568,7 +568,7 @@ technical_plan:
         Pin silver_image to the merge commit of 4.4, apply (only the task definitions change),
         then one labeller run by hand with --max-texts 1 on the new key after checking that no
         labeller runs. Counts only, recorded in dev/plans/implementations/.
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.5
       depends_on: ["4.4"]
