@@ -42,3 +42,20 @@ second batch.
 - Tokens across both collected batches: 3,667 input and 358 output, a fraction of a cent.
 - The third batch, one text, was open when this note was recorded; the next labeller run
   collects it. 18,184 texts remain pending.
+
+## New key and the unknown batch (task 4.5)
+
+The API key was replaced on 2026-12-15 by one of the Console organization that holds the plan's
+API credit, so the third batch, submitted with the old key, was unknown to the new one. Task 4.4
+closes such a batch; its image was applied on 2026-12-18 (see FEATURE-016's note, task 4.5).
+Two labeller runs by hand with `--max-texts 1`, each after checking that no labeller ran:
+
+| Run | Exit code | Collected | Submitted | Parts | Records |
+|---|---|---|---|---|---|
+| 4 (2026-12-19, 05:17 UTC) | 0 | batch 3: unknown to the new key, closed with a part without a row; 0 tokens | 1 text | 3 | 4 |
+| 5 (19:57 UTC) | 0 | batch 4: 1 labelled, 0 invalid, 0 errored, 0 expired; 1,457 input and 20 output tokens | 1 text | 4 | 5 |
+
+- The new key submits and collects: the whole path runs on the new organization's credit.
+- Batch 3's one text was pending again and is paid twice, a fraction of a cent.
+- The fifth batch, one text, was open when this note was recorded. 18,399 texts remain pending;
+  the labeller stays off until `labeller_enabled` is set.

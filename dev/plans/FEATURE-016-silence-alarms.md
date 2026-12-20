@@ -1,7 +1,7 @@
 # FEATURE-016 — Alarms for silence, a run-time limit and run telemetry
 
 **Status:** 🟡 In progress · **Effort:** M (~10h) · **Priority:** High
-**Branch root:** `feature/silence-alarms` · **Created:** 2026-11-22 · **Updated:** 2026-12-15
+**Branch root:** `feature/silence-alarms` · **Created:** 2026-11-22 · **Updated:** 2026-12-19
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-016.md`).
 > Implemented by `implementer` from `dev/plans/technical/FEATURE-016-technical-plan.yaml`.
@@ -235,7 +235,7 @@ claim below was checked against the code on that day.
     the event source mapping until both mails have arrived, at most 72 hours: the queue-age mail
     six hours after the next 05:30 message, the heartbeat mail within three days. Enable the
     mapping; both clear and Silver catches up. Record the times. **Upper bound: $0.01.**
-- [ ] **4.5 Deploy the heartbeat fix (operator, needs approval; added 2026-12-15).** Plan from
+- [x] **4.5 Deploy the heartbeat fix (operator, needs approval; added 2026-12-15).** Plan from
     `main` after 3.5 is merged: only `pending_runs` changes, in place. Apply. The alarm stays
     `OK` after the next 05:30 run. Then 4.3 is repeated. **Upper bound: $0.00 recurring.**
 - [ ] **4.4 Cost statement (after one full weekly walk on the new image).** Replace
@@ -357,3 +357,6 @@ claim below was checked against the code on that day.
     reads for a one-day period holds real data points. Tasks 3.5 (the heartbeat evaluates
     `FILL(PendingRuns, 1)`) and 4.5 (deploy it) added; 4.3 is repeated after 4.5. Over the
     drill's days the expression gives 0, 1, 1, 0, so the fixed alarm would have fired.
+- **2026-12-18** — Heartbeat fix applied (task 4.5) with the owner's approval, together with
+    FEATURE-017's new image; the alarm stayed `OK` after the run of 2026-12-19. The drill
+    (task 4.3) was repeated from 2026-12-19 at 19:57 UTC. Recorded in the implementation note.

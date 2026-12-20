@@ -724,7 +724,7 @@ technical_plan:
         chat, upper bound $0.00 recurring (an alarm on one metric costs the same with an
         expression). terraform plan must show only pending_runs changed in place. Apply. After
         the next 05:30 run the alarm is OK. Record the plan's counts in the implementation note.
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.5
       depends_on: ["3.5"]
