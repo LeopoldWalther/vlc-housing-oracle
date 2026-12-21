@@ -691,7 +691,7 @@ technical_plan:
         source mapping until both mails have arrived, at most 72 hours: the queue-age mail six
         hours after the next 05:30 message, the heartbeat mail within three days. Enable the
         mapping; both alarms clear and Silver catches up. Record both times in the note.
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.5
       depends_on: ["4.5"]

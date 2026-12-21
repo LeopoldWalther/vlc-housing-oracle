@@ -1,7 +1,7 @@
 # FEATURE-016 — Alarms for silence, a run-time limit and run telemetry
 
 **Status:** 🟡 In progress · **Effort:** M (~10h) · **Priority:** High
-**Branch root:** `feature/silence-alarms` · **Created:** 2026-11-22 · **Updated:** 2026-12-19
+**Branch root:** `feature/silence-alarms` · **Created:** 2026-11-22 · **Updated:** 2026-12-21
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-016.md`).
 > Implemented by `implementer` from `dev/plans/technical/FEATURE-016-technical-plan.yaml`.
@@ -231,7 +231,7 @@ claim below was checked against the code on that day.
     Apply. After the next 05:30 run the line is in the log, the query returns it and the
     heartbeat is `OK`.
     **Upper bound: $0.10 a month recurring, $0.05 once.**
-- [ ] **4.3 Silence drill (operator, needs approval).** After a week's walk has ended, disable
+- [x] **4.3 Silence drill (operator, needs approval).** After a week's walk has ended, disable
     the event source mapping until both mails have arrived, at most 72 hours: the queue-age mail
     six hours after the next 05:30 message, the heartbeat mail within three days. Enable the
     mapping; both clear and Silver catches up. Record the times. **Upper bound: $0.01.**
@@ -360,3 +360,7 @@ claim below was checked against the code on that day.
 - **2026-12-18** — Heartbeat fix applied (task 4.5) with the owner's approval, together with
     FEATURE-017's new image; the alarm stayed `OK` after the run of 2026-12-19. The drill
     (task 4.3) was repeated from 2026-12-19 at 19:57 UTC. Recorded in the implementation note.
+- **2026-12-21** — Silence drill (task 4.3) passed: the queue-age alarm fired 6 h 16 min after the
+    first held message, the heartbeat alarm 34.2 h after the disable; both mails arrived. After the
+    mapping was enabled Silver processed the three pending runs and exited 0, and both alarms
+    cleared. Recorded in the implementation note.
