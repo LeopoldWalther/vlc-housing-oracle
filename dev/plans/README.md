@@ -24,7 +24,7 @@ speculative roadmap: add a row only when its top-level plan exists.
 | FEATURE-015 | [Run guards: a Silver run refuses what it cannot do correctly](FEATURE-015-run-guards.md) | 🟢 Complete | `feature/run-guards` | M (~9h) | High | architect |
 | FEATURE-016 | [Alarms for silence, a run-time limit and run telemetry](FEATURE-016-silence-alarms.md) | 🟡 In progress | `feature/silence-alarms` | M (~10h) | High | architect |
 | FEATURE-017 | [Labeller run safety: a served version, one run at a time, stable answers](FEATURE-017-labeller-run-safety.md) | 🟢 Complete | `feature/labeller-run-safety` | M (~10h) | High | architect |
-| FEATURE-018 | [Feature wordings by digest: the tree no longer quotes the source](FEATURE-018-feature-wording-digests.md) | 🔵 Planned | `feature/feature-wording-digests` | S (~6h) | High | architect |
+| FEATURE-018 | [Feature wordings by digest: the tree no longer quotes the source](FEATURE-018-feature-wording-digests.md) | 🟡 In progress | `feature/feature-wording-digests` | S (~6h) | High | architect |
 | FEATURE-019 | [Pinned deployment: one commit, one digest, one reviewed plan](FEATURE-019-pinned-deployment.md) | 🔵 Planned | `feature/pinned-deployment` | M (~9h) | Medium | architect |
 | FEATURE-020 | [Run manifest, rollback and snapshot expiry](FEATURE-020-run-manifest.md) | 🔵 Planned | `feature/run-manifest` | M (~14h) | High | architect |
 | FEATURE-021 | [Silver follows landing v4, and the contract has one source](FEATURE-021-landing-v4.md) | 🔵 Planned | `feature/landing-v4` | M (~12h) | Medium | architect |

@@ -64,7 +64,22 @@ class FeatureWordingTest(unittest.TestCase):
         self.assertEqual(changed, [])
 
 
+# The source's rows as sorted "digest|target|label_value" lines, hashed: a refactoring that moves
+# the registry must not change what a wording means.
+SOURCE_ROWS_SHA256 = "661bde308854d7416ea46a5b6c498b3e9583721e683f6c9f19877af8c067dfef"
+
+
 class RegistryRowsTest(unittest.TestCase):
+    def test_the_source_rows_are_the_pinned_ones(self) -> None:
+        lines = sorted(
+            f"{row['pattern_sha256']}|{row['target']}|{row['label_value'] or ''}"
+            for row in registry_rows().to_pylist()
+        )
+
+        self.assertEqual(
+            hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest(), SOURCE_ROWS_SHA256
+        )
+
     def test_the_registry_has_one_hundred_distinct_digests(self) -> None:
         rows = registry_rows().to_pylist()
         self.assertEqual((len(KNOWN_PATTERNS), len(KNOWN_PATTERN_DIGESTS)), (99, 1))

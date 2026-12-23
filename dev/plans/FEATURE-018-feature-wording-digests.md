@@ -1,6 +1,6 @@
 # FEATURE-018 — Feature wordings by digest: the tree no longer quotes the source
 
-**Status:** 🔵 Planned · **Effort:** S (~6h) · **Priority:** High
+**Status:** 🟡 In progress · **Effort:** S (~6h) · **Priority:** High
 **Branch root:** `feature/feature-wording-digests` · **Created:** 2026-11-22 · **Updated:** 2026-12-23
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-018.md`).
@@ -97,7 +97,7 @@ then no longer identify the source by searching for one of its phrases.
 ## Approach
 
 ### Phase 1 — The registry by digest
-- [ ] **1.1 Pin today's registry.** RED: `tests/test_silver_feature_registry.py` asserts the
+- [x] **1.1 Pin today's registry.** RED: `tests/test_silver_feature_registry.py` asserts the
   SHA-256 over the sorted `pattern_sha256|target|label_value` lines of the 100 source rows
   against a constant computed from the present registry. It passes at once; it is the
   characterisation that the next tasks must keep green. Validation-first, no production change.
