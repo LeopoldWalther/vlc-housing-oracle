@@ -91,12 +91,12 @@ def _detail(
     *,
     price_eur: int = 250_000,
     description: str = "Piso luminoso con balcón.",
-    features: Sequence[str] = ("80 m² construidos", "3 habitaciones"),
+    features: Sequence[str] = ("80 m² de muestra", "3 cuartos de muestra"),
     **attributes: object,
 ) -> dict[str, list[LandingRow]]:
     """One detail record and its text row, keyed alike as the contract requires.
 
-    ``features`` are the portal's feature strings of the text row; the default ones are wordings
+    ``features`` are the feature strings of the text row; the default ones are invented wordings
     of the registry. ``attributes`` are further detail columns, such as coordinates, floor or
     condition.
     """
@@ -264,8 +264,8 @@ def _feature_wordings() -> dict[str, list[LandingRow]]:
     # none pairs with another listing under rule pg1.
     at = _at(FIRST_DAY + timedelta(days=2), 9)
     stated = {
-        "syn-furnished": "Amueblado y cocina equipada",
-        "syn-tenant": "Alquilada, con inquilinos",
+        "syn-furnished": "Muestra con muebles y cocina",
+        "syn-tenant": "Muestra con inquilinos",
         "syn-novel-feature": "Vistas al mar desde 2 miradores",
     }
     return _merge(

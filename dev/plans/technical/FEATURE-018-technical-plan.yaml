@@ -76,7 +76,7 @@ technical_plan:
     - id: "1.2"
       title: "Invented wordings"
       description: "SYNTHETIC_PATTERNS maps invented wordings in clear to their target; the generator and the tests use only these."
-      status: "not_started"
+      status: "done"
       complexity: "medium"
       estimated_hours: 1.5
       depends_on: ["1.1"]

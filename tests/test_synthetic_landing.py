@@ -139,7 +139,7 @@ class TestWriteLandingV3(unittest.TestCase):
                         "run_id": "20261001T060000Z",
                         "source_listing_id": "syn-1",
                         "observed_at": observed_at,
-                        "features": ["Ascensor", "Terraza"],
+                        "features": ["Uno", "Dos"],
                     }
                 ]
             },
@@ -157,7 +157,7 @@ class TestWriteLandingV3(unittest.TestCase):
             f"FROM read_parquet('{path}', hive_partitioning = false)"
         ).fetchone()
         self.assertTrue(stored_at)
-        self.assertEqual(["Ascensor", "Terraza"], features)
+        self.assertEqual(["Uno", "Dos"], features)
 
     def test_unknown_table_or_column_is_refused(self) -> None:
         with self.assertRaisesRegex(ValueError, "listing_photo"):
@@ -346,9 +346,9 @@ class TestGenerateLandingV3(unittest.TestCase):
         self.assertEqual(
             texts,
             [
-                ("syn-furnished", ["Amueblado y cocina equipada"]),
+                ("syn-furnished", ["Muestra con muebles y cocina"]),
                 ("syn-novel-feature", ["Vistas al mar desde 2 miradores"]),
-                ("syn-tenant", ["Alquilada, con inquilinos"]),
+                ("syn-tenant", ["Muestra con inquilinos"]),
             ],
         )
         self.assertEqual(details, (3, 0, 1, "sale"))
