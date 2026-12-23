@@ -107,7 +107,7 @@ then no longer identify the source by searching for one of its phrases.
   exist. GREEN: add the dictionary, switch `src/synthetic/landing.py` and the four test modules
   to invented wordings. The number-normalisation tests keep their numbers and lose the source's
   nouns.
-- [ ] **1.3 Source wordings by digest.** RED: a test asserts that the module has no
+- [x] **1.3 Source wordings by digest.** RED: a test asserts that the module has no
   `KNOWN_PATTERNS` and that every key of `SOURCE_PATTERN_DIGESTS` is 64 hex characters; it fails
   on the present module. GREEN: replace the 99 clear keys by their digests, merge the one
   existing digest entry, key the source furnishing values by digest. The pin of 1.1 stays green.
