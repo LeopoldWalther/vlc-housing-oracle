@@ -1,7 +1,7 @@
 # FEATURE-018 — Feature wordings by digest: the tree no longer quotes the source
 
 **Status:** 🔵 Planned · **Effort:** S (~6h) · **Priority:** High
-**Branch root:** `feature/feature-wording-digests` · **Created:** 2026-11-22 · **Updated:** 2026-11-23
+**Branch root:** `feature/feature-wording-digests` · **Created:** 2026-11-22 · **Updated:** 2026-12-23
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-018.md`).
 > Implemented by `implementer` from `dev/plans/technical/FEATURE-018-technical-plan.yaml`.
@@ -124,10 +124,12 @@ then no longer identify the source by searching for one of its phrases.
   normalised digest, and expects line 3; it fails because the function knows tokens only. A
   second test expects no finding for a two-word phrase. GREEN: the window pass, fed with
   `SOURCE_PATTERN_DIGESTS`. `python dev/tools/check_leaks.py` then exits 0 on the tree.
-- [ ] **2.3 Guard the guard.** RED: a test writes a temporary file with a source wording
-  reconstructed from a synthetic digest set and expects exit code 1 from the command; GREEN if
-  2.2 already satisfies it, else the smallest fix. Record the check's run time on the whole tree
-  in the implementation note.
+- **2.3 Guard the guard.** Folded into 2.2 at review (L1).
+
+### Phase 3 — Operation
+- [ ] **3.1 Deployment and check (operator, needs approval; added at review, M5).** After the weekly
+  walk that FEATURE-016 task 4.4 measures has ended, deploy the image; `UnknownFeaturePatterns` of
+  the first run equals that of the run before. **Upper bound: $0.01 once.**
 
 ## Files
 
@@ -213,3 +215,7 @@ $0/month — no resources added or changed.
 - **2026-11-22** — Plan written after the architecture review found the source's wordings in
   clear in the public tree.
 - **2026-11-23** — The question of the history is open again, with three options.
+- **2026-12-23** — Reviewed and approved with corrections
+  ([REVIEW-FEATURE-018](../reviews/REVIEW-FEATURE-018.md)): the source rows live in a data file the
+  leak guard reads without DuckDB; the phrase check reads UTF-8; the FEATURE-010 records lose every
+  registry wording, also the short ones; task 2.3 is part of 2.2; task 3.1 deploys and compares.
