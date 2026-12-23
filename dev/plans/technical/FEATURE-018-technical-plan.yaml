@@ -182,7 +182,7 @@ technical_plan:
     - id: "2.1"
       title: "Records, runbook and SQL comment"
       description: "Replace what the tree still quotes; validation-first with a throwaway script outside the repository (review M3, M4)."
-      status: "not_started"
+      status: "done"
       complexity: "medium"
       estimated_hours: 1
       depends_on: ["1.3"]
