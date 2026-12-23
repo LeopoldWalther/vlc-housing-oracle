@@ -16,6 +16,8 @@ from src.silver.feature_patterns import (
     KNOWN_PATTERN_DIGESTS,
     KNOWN_PATTERNS,
     LABEL_TARGETS,
+    SYNTHETIC_FURNISHING_VALUES,
+    SYNTHETIC_PATTERNS,
     UNREAD,
     register_feature_registry,
     registry_rows,
@@ -23,6 +25,16 @@ from src.silver.feature_patterns import (
 from src.silver.rebuild import listing_quality, local_commits, process_landing
 from src.synthetic.landing import generate_landing_v3
 from tests.test_silver_listing_quality import listing
+
+
+def sha256(pattern: str) -> str:
+    return hashlib.sha256(pattern.encode("utf-8")).hexdigest()
+
+
+def source_rows() -> list[dict]:
+    """The registry without the invented wordings."""
+    invented = {sha256(pattern) for pattern in SYNTHETIC_PATTERNS}
+    return [row for row in registry_rows().to_pylist() if row["pattern_sha256"] not in invented]
 
 
 def wording(connection: duckdb.DuckDBPyConnection, feature: str) -> str:
@@ -36,24 +48,22 @@ class FeatureWordingTest(unittest.TestCase):
 
     def test_features_that_differ_only_in_a_number_share_a_wording(self) -> None:
         self.assertEqual(
-            wording(self.connection, "80 m² construidos, 72 m² útiles"),
-            wording(self.connection, "125 m² construidos, 110 m² útiles"),
+            wording(self.connection, "80 m² de muestra, 72 m² de ensayo"),
+            wording(self.connection, "125 m² de muestra, 110 m² de ensayo"),
         )
         self.assertEqual(
-            wording(self.connection, "80 m² construidos, 72 m² útiles"),
-            "# m² construidos, # m² útiles",
+            wording(self.connection, "80 m² de muestra, 72 m² de ensayo"),
+            "# m² de muestra, # m² de ensayo",
         )
 
     def test_a_decimal_number_is_one_number(self) -> None:
-        self.assertEqual(
-            wording(self.connection, "Consumo: 12,5 kWh/m² año"), "consumo: # kwh/m² año"
-        )
-        self.assertEqual(
-            wording(self.connection, "Consumo: 1.250,75 kWh/m² año"), "consumo: # kwh/m² año"
-        )
+        self.assertEqual(wording(self.connection, "Gasto de 12,5 kWh/m²"), "gasto de # kwh/m²")
+        self.assertEqual(wording(self.connection, "Gasto de 1.250,75 kWh/m²"), "gasto de # kwh/m²")
 
     def test_a_wording_is_trimmed_and_lower_cased(self) -> None:
-        self.assertEqual(wording(self.connection, "  Con Ascensor "), "con ascensor")
+        self.assertEqual(
+            wording(self.connection, "  Muestra Con Ascensor "), "muestra con ascensor"
+        )
 
     def test_every_registry_key_is_its_own_wording(self) -> None:
         keys = pa.table({"pattern": list(KNOWN_PATTERNS)})
@@ -73,15 +83,15 @@ class RegistryRowsTest(unittest.TestCase):
     def test_the_source_rows_are_the_pinned_ones(self) -> None:
         lines = sorted(
             f"{row['pattern_sha256']}|{row['target']}|{row['label_value'] or ''}"
-            for row in registry_rows().to_pylist()
+            for row in source_rows()
         )
 
         self.assertEqual(
             hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest(), SOURCE_ROWS_SHA256
         )
 
-    def test_the_registry_has_one_hundred_distinct_digests(self) -> None:
-        rows = registry_rows().to_pylist()
+    def test_the_source_has_one_hundred_distinct_digests(self) -> None:
+        rows = source_rows()
         self.assertEqual((len(KNOWN_PATTERNS), len(KNOWN_PATTERN_DIGESTS)), (99, 1))
         self.assertEqual(len(rows), 100)
         self.assertEqual(len({row["pattern_sha256"] for row in rows}), 100)
@@ -112,7 +122,7 @@ class RegistryRowsTest(unittest.TestCase):
         )
         valued = {
             row["pattern_sha256"]: row["label_value"]
-            for row in registry_rows().to_pylist()
+            for row in source_rows()
             if row["label_value"] is not None
         }
         self.assertEqual(
@@ -126,17 +136,58 @@ class RegistryRowsTest(unittest.TestCase):
     def test_duckdb_hashes_a_non_ascii_wording_like_the_registry(self) -> None:
         connection = duckdb.connect()
         register_feature_registry(connection)
-        pattern = "orientación sur"
-        self.assertIn(pattern, KNOWN_PATTERNS)
+        pattern = "muestra con balcón"
+        self.assertIn(pattern, SYNTHETIC_PATTERNS)
         found = connection.execute(
             "SELECT target FROM feature_registry WHERE pattern_sha256 = sha256(?)", [pattern]
         ).fetchall()
-        self.assertEqual(found, [(KNOWN_PATTERNS[pattern],)])
+        self.assertEqual(found, [(SYNTHETIC_PATTERNS[pattern],)])
+
+
+class SyntheticPatternsTest(unittest.TestCase):
+    def test_they_cover_every_kind_of_target(self) -> None:
+        detail_columns = {name for name, _ in landing_v3_columns()["listing_detail"]}
+        targets = set(SYNTHETIC_PATTERNS.values())
+
+        self.assertLessEqual({*LABEL_TARGETS, UNREAD}, targets)
+        self.assertTrue(targets & detail_columns)
+        self.assertEqual(
+            set(SYNTHETIC_FURNISHING_VALUES.values()), {"furnished", "kitchen_only", "unfurnished"}
+        )
+
+    def test_every_key_is_its_own_wording(self) -> None:
+        connection = self.enterContext(duckdb.connect())
+        register_feature_registry(connection)
+        for pattern in SYNTHETIC_PATTERNS:
+            self.assertEqual(wording(connection, pattern), pattern)
+
+    def test_no_invented_wording_is_a_wording_of_the_source(self) -> None:
+        self.assertEqual(len(source_rows()), 100)
+        self.assertEqual(len(registry_rows()), 100 + len(SYNTHETIC_PATTERNS))
+
+    def test_the_synthetic_landing_uses_only_invented_wordings(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        generate_landing_v3(root, seed=1)
+        connection = self.enterContext(duckdb.connect())
+        register_feature_registry(connection)
+
+        found = connection.execute(
+            "SELECT DISTINCT feature_wording(unnest(features)) FROM read_parquet(?)",
+            [f"{root}/listing_text/**/*.parquet"],
+        ).fetchall()
+
+        self.assertEqual(
+            {pattern for (pattern,) in found} - set(SYNTHETIC_PATTERNS),
+            {"vistas al mar desde # miradores"},
+        )
 
 
 class RegistryInTheSessionTest(unittest.TestCase):
     def assert_registered(self, connection: duckdb.DuckDBPyConnection) -> None:
-        self.assertEqual(connection.sql("SELECT count(*) FROM feature_registry").fetchone()[0], 100)
+        self.assertEqual(
+            connection.sql("SELECT count(*) FROM feature_registry").fetchone()[0],
+            len(registry_rows()),
+        )
 
     def test_a_run_over_the_synthetic_landing_registers_the_registry(self) -> None:
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

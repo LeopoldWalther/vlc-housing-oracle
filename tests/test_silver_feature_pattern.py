@@ -53,14 +53,14 @@ class FeaturePatternTest(unittest.TestCase):
     def test_features_that_differ_only_in_a_number_are_one_wording(self) -> None:
         rows = patterns(
             [listing("syn-1", rooms=3), listing("syn-2", rooms=4)],
-            [text("syn-1", "3 habitaciones"), text("syn-2", "4 habitaciones")],
+            [text("syn-1", "3 cuartos de muestra"), text("syn-2", "4 cuartos de muestra")],
         )
 
         self.assertEqual(
             rows,
             [
                 {
-                    "pattern": "# habitaciones",
+                    "pattern": "# cuartos de muestra",
                     "listings": 2,
                     "target": "rooms",
                     "listings_target_missing": 0,
@@ -71,10 +71,11 @@ class FeaturePatternTest(unittest.TestCase):
 
     def test_a_listing_with_one_wording_twice_counts_once(self) -> None:
         rows = patterns(
-            [listing("syn-1", rooms=3)], [text("syn-1", "3 habitaciones", "2 habitaciones")]
+            [listing("syn-1", rooms=3)],
+            [text("syn-1", "3 cuartos de muestra", "2 cuartos de muestra")],
         )
 
-        self.assertEqual(row(rows, "# habitaciones")["listings"], 1)
+        self.assertEqual(row(rows, "# cuartos de muestra")["listings"], 1)
 
     def test_an_invented_wording_has_no_target_and_no_missing_count(self) -> None:
         rows = patterns([listing("syn-1")], [text("syn-1", "Vistas al mar desde 2 miradores")])
@@ -100,47 +101,60 @@ class FeaturePatternTest(unittest.TestCase):
                 listing("syn-3", rooms=2, has_pool_state="false_stated", orientation=None),
             ],
             [
-                text(listing_id, "2 habitaciones", "Piscina", "Orientación sur")
+                text(
+                    listing_id,
+                    "2 cuartos de muestra",
+                    "Muestra con piscina",
+                    "Muestra orientada al sur",
+                )
                 for listing_id in ("syn-1", "syn-2", "syn-3")
             ],
         )
 
-        self.assertEqual(row(rows, "# habitaciones")["listings_target_missing"], 1)
-        self.assertEqual(row(rows, "piscina")["listings_target_missing"], 1)
-        self.assertEqual(row(rows, "orientación sur")["listings_target_missing"], 2)
+        self.assertEqual(row(rows, "# cuartos de muestra")["listings_target_missing"], 1)
+        self.assertEqual(row(rows, "muestra con piscina")["listings_target_missing"], 1)
+        self.assertEqual(row(rows, "muestra orientada al sur")["listings_target_missing"], 2)
 
     def test_a_label_or_unread_target_has_no_missing_count(self) -> None:
         rows = patterns(
             [listing("syn-1")],
-            [text("syn-1", "Alquilada, con inquilinos", "Chimenea", "Amueblado y cocina equipada")],
+            [
+                text(
+                    "syn-1",
+                    "Muestra con inquilinos",
+                    "Muestra con chimenea",
+                    "Muestra con muebles y cocina",
+                )
+            ],
         )
 
         self.assertEqual(
             {row["pattern"]: (row["target"], row["listings_target_missing"]) for row in rows},
             {
-                "alquilada, con inquilinos": ("is_tenant_occupied", None),
-                "chimenea": ("unread", None),
-                "amueblado y cocina equipada": ("furnishing", None),
+                "muestra con inquilinos": ("is_tenant_occupied", None),
+                "muestra con chimenea": ("unread", None),
+                "muestra con muebles y cocina": ("furnishing", None),
             },
         )
 
     def test_a_text_row_without_a_listing_row_misses_its_target(self) -> None:
-        rows = patterns([listing("syn-1", rooms=3)], [text("syn-absent", "3 habitaciones")])
+        rows = patterns([listing("syn-1", rooms=3)], [text("syn-absent", "3 cuartos de muestra")])
 
-        self.assertEqual(row(rows, "# habitaciones")["listings_target_missing"], 1)
+        self.assertEqual(row(rows, "# cuartos de muestra")["listings_target_missing"], 1)
 
     def test_rows_are_ordered_by_listings_then_pattern(self) -> None:
         rows = patterns(
             [listing("syn-1"), listing("syn-2")],
             [
-                text("syn-1", "Trastero", "Balcón", "Con ascensor"),
-                text("syn-2", "Con ascensor", "sin features"),
+                text("syn-1", "Muestra con trastero", "Muestra con balcón", "Muestra con ascensor"),
+                text("syn-2", "Muestra con ascensor", "sin features"),
                 text("syn-3"),
             ],
         )
 
         self.assertEqual(
-            [row["pattern"] for row in rows], ["con ascensor", "balcón", "sin features", "trastero"]
+            [row["pattern"] for row in rows],
+            ["muestra con ascensor", "muestra con balcón", "muestra con trastero", "sin features"],
         )
         self.assertEqual(
             list(rows[0]),
@@ -152,7 +166,7 @@ class FeaturePatternTest(unittest.TestCase):
             table = feature_patterns(
                 connection,
                 pa.Table.from_pylist([listing("syn-1", rooms=3)], schema=LISTING_SCHEMA),
-                pa.Table.from_pylist([text("syn-1", "3 habitaciones")], schema=TEXT_SCHEMA),
+                pa.Table.from_pylist([text("syn-1", "3 cuartos de muestra")], schema=TEXT_SCHEMA),
             )
 
         self.assertEqual(

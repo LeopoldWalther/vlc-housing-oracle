@@ -101,7 +101,7 @@ then no longer identify the source by searching for one of its phrases.
   SHA-256 over the sorted `pattern_sha256|target|label_value` lines of the 100 source rows
   against a constant computed from the present registry. It passes at once; it is the
   characterisation that the next tasks must keep green. Validation-first, no production change.
-- [ ] **1.2 Invented wordings.** RED: a test asserts that `SYNTHETIC_PATTERNS` exists, covers
+- [x] **1.2 Invented wordings.** RED: a test asserts that `SYNTHETIC_PATTERNS` exists, covers
   every label target, the three furnishing values, one detail column and `unread`, and that the
   synthetic landing's feature strings normalise to keys of it; it fails because the name does not
   exist. GREEN: add the dictionary, switch `src/synthetic/landing.py` and the four test modules

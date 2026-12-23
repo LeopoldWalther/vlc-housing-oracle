@@ -136,6 +136,30 @@ FURNISHING_VALUES = {
     "cocina sin equipar y casa sin amueblar": "unfurnished",
 }
 
+# Invented wordings for the synthetic landing and the tests, in clear. No portal prints them, and
+# the registry holds them beside the source's, so a synthetic run knows its own wordings.
+SYNTHETIC_PATTERNS = {
+    "# cuartos de muestra": "rooms",
+    "# m² de muestra": "sqm_built",
+    "muestra con ascensor": "has_elevator_state",
+    "muestra con balcón": "has_balcony_state",
+    "muestra con piscina": "has_pool_state",
+    "muestra con trastero": "has_storage_room_state",
+    "muestra orientada al sur": "orientation",
+    "muestra con inquilinos": "is_tenant_occupied",
+    "muestra en nuda propiedad": "is_bare_ownership",
+    "muestra con muebles y cocina": "furnishing",
+    "muestra con cocina y sin muebles": "furnishing",
+    "muestra sin cocina ni muebles": "furnishing",
+    "muestra con chimenea": UNREAD,
+}
+
+SYNTHETIC_FURNISHING_VALUES = {
+    "muestra con muebles y cocina": "furnished",
+    "muestra con cocina y sin muebles": "kitchen_only",
+    "muestra sin cocina ni muebles": "unfurnished",
+}
+
 _WORDING_MACRO = Path(__file__).resolve().parent / "sql" / "feature_wording.sql"
 
 
@@ -153,6 +177,14 @@ def registry_rows() -> pa.Table:
         for pattern, target in KNOWN_PATTERNS.items()
     ]
     rows += [(digest, target, None) for digest, target in KNOWN_PATTERN_DIGESTS.items()]
+    rows += [
+        (
+            hashlib.sha256(pattern.encode("utf-8")).hexdigest(),
+            target,
+            SYNTHETIC_FURNISHING_VALUES.get(pattern),
+        )
+        for pattern, target in SYNTHETIC_PATTERNS.items()
+    ]
     return pa.table(
         {
             "pattern_sha256": pa.array([row[0] for row in rows], pa.string()),
