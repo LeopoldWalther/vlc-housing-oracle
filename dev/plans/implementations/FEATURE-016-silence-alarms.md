@@ -69,3 +69,21 @@ so the plan held more than the alarm.
 | After the run of 2026-12-19 | `PendingRuns` 0; the alarm `OK` |
 
 The repeated drill (task 4.3) began on 2026-12-19 at 19:57 UTC.
+
+## Silence drill repeated (task 4.3, passed)
+
+The event source mapping was disabled on 2026-12-19 at 19:57 UTC, after the labeller's run of
+that evening, and enabled again on 2026-12-21 at 09:11 UTC, after both alarms had fired: 61.2 h,
+inside the 72-hour bound. The checks ran from the operator's machine, which slept for part of the
+drill, so the enabling followed the second alarm by three hours instead of minutes.
+
+| Check | Result |
+|---|---|
+| First message held | sent on 2026-12-20 at about 02:34 UTC (its age 662 s at 02:45 UTC), not at 05:30 as the task assumed |
+| Queue-age alarm | ALARM on 2026-12-20 at 08:50 UTC, 6 h 16 min after that message: the six-hour threshold plus the five-minute period; its mail arrived |
+| Heartbeat alarm (`pending-runs`) | ALARM on 2026-12-21 at 06:11 UTC, 34.2 h after the disable, once two daily periods were filled with 1; its mail arrived |
+| Catch-up after the mapping was enabled | one Silver task from 09:11 UTC: 3 pending runs processed, 83.9 s, run line `outcome` `ok`; exit code 0, since the consumer raises on any other code and the queue drained without redelivery |
+| Alarms after the catch-up | queue-age OK at 09:20 UTC, heartbeat OK at 10:11 UTC, dead-letter OK throughout |
+
+Both acceptance criteria of task 4.3 are met. The queue-age window is measured from the first
+held message, whenever the collection run sends it, not from a fixed 05:30.
