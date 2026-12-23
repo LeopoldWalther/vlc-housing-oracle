@@ -113,7 +113,7 @@ then no longer identify the source by searching for one of its phrases.
   existing digest entry, key the source furnishing values by digest. The pin of 1.1 stays green.
 
 ### Phase 2 — The tree
-- [ ] **2.1 Records and runbook.** Validation-first: a throwaway script lists every file line
+- [x] **2.1 Records and runbook.** Validation-first: a throwaway script lists every file line
   that holds a source wording of three or more words. Replace each in the FEATURE-010 technical
   plan and implementation note by the first eight hex characters of its digest, and the runbook's
   example by an invented one. Rewrite the runbook's "add a wording" procedure: read the digest
