@@ -220,7 +220,7 @@ technical_plan:
     - id: "2.2"
       title: "The phrase check"
       description: "The leak guard refuses a written-out source wording of three or more words (review M1, M2, L1)."
-      status: "not_started"
+      status: "done"
       complexity: "medium"
       estimated_hours: 1.5
       depends_on: ["2.1"]

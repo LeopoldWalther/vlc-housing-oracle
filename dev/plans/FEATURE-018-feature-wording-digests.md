@@ -119,7 +119,7 @@ then no longer identify the source by searching for one of its phrases.
   example by an invented one. Rewrite the runbook's "add a wording" procedure: read the digest
   from `feature_pattern`, add it to `SOURCE_PATTERN_DIGESTS`, comment the meaning only for
   `unread`. The script then lists nothing; `python dev/tools/validate_workflow.py` passes.
-- [ ] **2.2 The phrase check.** RED: `tests/test_check_leaks.py` gives `find_leaks` a text whose
+- [x] **2.2 The phrase check.** RED: `tests/test_check_leaks.py` gives `find_leaks` a text whose
   third line holds a four-word phrase with a number and a digest set that holds the phrase's
   normalised digest, and expects line 3; it fails because the function knows tokens only. A
   second test expects no finding for a two-word phrase. GREEN: the window pass, fed with
@@ -219,3 +219,6 @@ $0/month — no resources added or changed.
   ([REVIEW-FEATURE-018](../reviews/REVIEW-FEATURE-018.md)): the source rows live in a data file the
   leak guard reads without DuckDB; the phrase check reads UTF-8; the FEATURE-010 records lose every
   registry wording, also the short ones; task 2.3 is part of 2.2; task 3.1 deploys and compares.
+- **2026-12-23** — Tasks 1.1 to 2.2 implemented. The registry's pin is unchanged, the tree holds no
+  source wording of three or more words, and the leak guard refuses one in 1.7 s over the tree.
+  Recorded in `dev/plans/implementations/FEATURE-018-feature-wording-digests.md`. Open: 3.1.
