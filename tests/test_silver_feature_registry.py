@@ -12,13 +12,12 @@ from pyiceberg.catalog.sql import SqlCatalog
 
 from src.contracts import landing_v3_columns
 from src.silver.feature_patterns import (
-    FURNISHING_VALUES,
-    KNOWN_PATTERN_DIGESTS,
-    KNOWN_PATTERNS,
     LABEL_TARGETS,
+    SOURCE_PATTERNS_FILE,
     SYNTHETIC_FURNISHING_VALUES,
     SYNTHETIC_PATTERNS,
     UNREAD,
+    read_source_patterns,
     register_feature_registry,
     registry_rows,
 )
@@ -65,14 +64,6 @@ class FeatureWordingTest(unittest.TestCase):
             wording(self.connection, "  Muestra Con Ascensor "), "muestra con ascensor"
         )
 
-    def test_every_registry_key_is_its_own_wording(self) -> None:
-        keys = pa.table({"pattern": list(KNOWN_PATTERNS)})
-        self.connection.register("registry_keys", keys)
-        changed = self.connection.sql(
-            "SELECT pattern FROM registry_keys WHERE feature_wording(pattern) <> pattern"
-        ).fetchall()
-        self.assertEqual(changed, [])
-
 
 # The source's rows as sorted "digest|target|label_value" lines, hashed: a refactoring that moves
 # the registry must not change what a wording means.
@@ -90,21 +81,10 @@ class RegistryRowsTest(unittest.TestCase):
             hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest(), SOURCE_ROWS_SHA256
         )
 
-    def test_the_source_has_one_hundred_distinct_digests(self) -> None:
-        rows = source_rows()
-        self.assertEqual((len(KNOWN_PATTERNS), len(KNOWN_PATTERN_DIGESTS)), (99, 1))
-        self.assertEqual(len(rows), 100)
-        self.assertEqual(len({row["pattern_sha256"] for row in rows}), 100)
+    def test_the_registry_has_the_documented_columns(self) -> None:
         self.assertEqual(
             list(registry_rows().schema.names), ["pattern_sha256", "target", "label_value"]
         )
-
-    def test_a_digest_is_the_sha256_of_the_wording(self) -> None:
-        digests = {row["pattern_sha256"]: row["target"] for row in registry_rows().to_pylist()}
-        for pattern, target in KNOWN_PATTERNS.items():
-            self.assertEqual(digests[hashlib.sha256(pattern.encode("utf-8")).hexdigest()], target)
-        for digest, target in KNOWN_PATTERN_DIGESTS.items():
-            self.assertEqual(digests[digest], target)
 
     def test_every_target_is_a_detail_column_a_label_or_unread(self) -> None:
         detail_columns = {name for name, _ in landing_v3_columns()["listing_detail"]}
@@ -113,25 +93,13 @@ class RegistryRowsTest(unittest.TestCase):
         self.assertEqual(targets - allowed, set())
 
     def test_exactly_the_furnishing_wordings_carry_a_label_value(self) -> None:
-        self.assertEqual(
-            {pattern for pattern, target in KNOWN_PATTERNS.items() if target == "furnishing"},
-            set(FURNISHING_VALUES),
-        )
-        self.assertEqual(
-            set(FURNISHING_VALUES.values()), {"furnished", "kitchen_only", "unfurnished"}
-        )
-        valued = {
-            row["pattern_sha256"]: row["label_value"]
-            for row in source_rows()
-            if row["label_value"] is not None
-        }
-        self.assertEqual(
-            valued,
-            {
-                hashlib.sha256(pattern.encode("utf-8")).hexdigest(): value
-                for pattern, value in FURNISHING_VALUES.items()
-            },
-        )
+        for rows in (source_rows(), registry_rows().to_pylist()):
+            furnishing = [row for row in rows if row["target"] == "furnishing"]
+            self.assertEqual(
+                {row["label_value"] for row in furnishing},
+                {"furnished", "kitchen_only", "unfurnished"},
+            )
+            self.assertEqual([row for row in rows if row["label_value"] is not None], furnishing)
 
     def test_duckdb_hashes_a_non_ascii_wording_like_the_registry(self) -> None:
         connection = duckdb.connect()
@@ -142,6 +110,52 @@ class RegistryRowsTest(unittest.TestCase):
             "SELECT target FROM feature_registry WHERE pattern_sha256 = sha256(?)", [pattern]
         ).fetchall()
         self.assertEqual(found, [(SYNTHETIC_PATTERNS[pattern],)])
+
+
+class SourcePatternsFileTest(unittest.TestCase):
+    HEADER = "pattern_sha256,target,label_value,meaning"
+    DIGEST = sha256("muestra con balcón")
+
+    def read(self, *lines: str) -> list[dict]:
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "patterns.csv"
+        path.write_text("\n".join([self.HEADER, *lines]) + "\n", encoding="utf-8")
+        return read_source_patterns(path)
+
+    def test_the_file_is_sorted_and_explains_exactly_the_unread_wordings(self) -> None:
+        rows = read_source_patterns(SOURCE_PATTERNS_FILE)
+        digests = [row["pattern_sha256"] for row in rows]
+
+        self.assertEqual(digests, sorted(digests))
+        self.assertEqual(
+            [row for row in rows if row["meaning"]],
+            [row for row in rows if row["target"] == UNREAD],
+        )
+
+    def test_a_row_is_read_with_an_empty_label_value_as_none(self) -> None:
+        self.assertEqual(
+            self.read(f"{self.DIGEST},rooms,,"),
+            [
+                {
+                    "pattern_sha256": self.DIGEST,
+                    "target": "rooms",
+                    "label_value": None,
+                    "meaning": None,
+                }
+            ],
+        )
+
+    def test_a_bad_line_is_refused_by_its_number(self) -> None:
+        good = f"{self.DIGEST},rooms,,"
+        cases = {
+            "a wording in clear": "muestra con balcón,rooms,,",
+            "an upper-case digest": f"{self.DIGEST.upper()},rooms,,",
+            "an unknown target": f"{sha256('otra muestra')},asking_price,,",
+            "a duplicate": good,
+            "a missing field": f"{sha256('otra muestra')},rooms",
+        }
+        for name, line in cases.items():
+            with self.subTest(name), self.assertRaisesRegex(ValueError, "patterns.csv:3"):
+                self.read(good, line)
 
 
 class SyntheticPatternsTest(unittest.TestCase):

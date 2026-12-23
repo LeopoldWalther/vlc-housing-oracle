@@ -128,7 +128,7 @@ technical_plan:
     - id: "1.3"
       title: "Source wordings by digest"
       description: "The 100 source rows move to a data file; the clear registry is gone (review M2)."
-      status: "not_started"
+      status: "done"
       complexity: "medium"
       estimated_hours: 1
       depends_on: ["1.2"]
