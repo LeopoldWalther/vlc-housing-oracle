@@ -15,8 +15,8 @@ TEXT_SCHEMA = pa.schema(
     ]
 )
 
-TENANT = "Alquilada, con inquilinos"
-BARE_OWNERSHIP = "Nuda propiedad Qué es la nuda propiedad"
+TENANT = "Muestra con inquilinos"
+BARE_OWNERSHIP = "Muestra en nuda propiedad"
 
 
 def text(listing_id: str, *features: str) -> dict:
@@ -33,7 +33,7 @@ def labels(*texts: dict) -> dict[str, dict]:
 
 class SaleLabelTest(unittest.TestCase):
     def test_the_tenant_wording_makes_a_listing_tenant_occupied(self) -> None:
-        row = labels(text("syn-1", "3 habitaciones", TENANT))["syn-1"]
+        row = labels(text("syn-1", "3 cuartos de muestra", TENANT))["syn-1"]
 
         self.assertEqual((row["is_tenant_occupied"], row["is_bare_ownership"]), (True, False))
 
@@ -43,7 +43,7 @@ class SaleLabelTest(unittest.TestCase):
         self.assertEqual((row["is_tenant_occupied"], row["is_bare_ownership"]), (False, True))
 
     def test_a_listing_with_neither_wording_has_false_for_both(self) -> None:
-        row = labels(text("syn-1", "3 habitaciones", "Con ascensor"))["syn-1"]
+        row = labels(text("syn-1", "3 cuartos de muestra", "Muestra con ascensor"))["syn-1"]
 
         self.assertEqual((row["is_tenant_occupied"], row["is_bare_ownership"]), (False, False))
 
@@ -77,9 +77,9 @@ class SaleLabelTest(unittest.TestCase):
 class FurnishingTest(unittest.TestCase):
     def test_each_furnishing_wording_gives_its_value(self) -> None:
         rows = labels(
-            text("syn-1", "Amueblado y cocina equipada"),
-            text("syn-2", "Cocina equipada y casa sin amueblar"),
-            text("syn-3", "Cocina sin equipar y casa sin amueblar"),
+            text("syn-1", "Muestra con muebles y cocina"),
+            text("syn-2", "Muestra con cocina y sin muebles"),
+            text("syn-3", "Muestra sin cocina ni muebles"),
         )
 
         self.assertEqual(
@@ -88,15 +88,15 @@ class FurnishingTest(unittest.TestCase):
         )
 
     def test_a_listing_without_a_furnishing_wording_has_none(self) -> None:
-        rows = labels(text("syn-1", "3 habitaciones", TENANT), text("syn-2"))
+        rows = labels(text("syn-1", "3 cuartos de muestra", TENANT), text("syn-2"))
 
         self.assertIsNone(rows["syn-1"]["furnishing"])
         self.assertIsNone(rows["syn-2"]["furnishing"])
 
     def test_two_wordings_with_different_values_give_none(self) -> None:
         rows = labels(
-            text("syn-1", "Amueblado y cocina equipada", "Cocina sin equipar y casa sin amueblar"),
-            text("syn-2", "Amueblado y cocina equipada", "AMUEBLADO Y COCINA EQUIPADA"),
+            text("syn-1", "Muestra con muebles y cocina", "Muestra sin cocina ni muebles"),
+            text("syn-2", "Muestra con muebles y cocina", "MUESTRA CON MUEBLES Y COCINA"),
         )
 
         self.assertIsNone(rows["syn-1"]["furnishing"])

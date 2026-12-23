@@ -1,7 +1,7 @@
 # FEATURE-018 — Feature wordings by digest: the tree no longer quotes the source
 
-**Status:** 🔵 Planned · **Effort:** S (~6h) · **Priority:** High
-**Branch root:** `feature/feature-wording-digests` · **Created:** 2026-11-22 · **Updated:** 2026-11-23
+**Status:** 🟡 In progress · **Effort:** S (~6h) · **Priority:** High
+**Branch root:** `feature/feature-wording-digests` · **Created:** 2026-11-22 · **Updated:** 2026-12-23
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-018.md`).
 > Implemented by `implementer` from `dev/plans/technical/FEATURE-018-technical-plan.yaml`.
@@ -97,37 +97,39 @@ then no longer identify the source by searching for one of its phrases.
 ## Approach
 
 ### Phase 1 — The registry by digest
-- [ ] **1.1 Pin today's registry.** RED: `tests/test_silver_feature_registry.py` asserts the
+- [x] **1.1 Pin today's registry.** RED: `tests/test_silver_feature_registry.py` asserts the
   SHA-256 over the sorted `pattern_sha256|target|label_value` lines of the 100 source rows
   against a constant computed from the present registry. It passes at once; it is the
   characterisation that the next tasks must keep green. Validation-first, no production change.
-- [ ] **1.2 Invented wordings.** RED: a test asserts that `SYNTHETIC_PATTERNS` exists, covers
+- [x] **1.2 Invented wordings.** RED: a test asserts that `SYNTHETIC_PATTERNS` exists, covers
   every label target, the three furnishing values, one detail column and `unread`, and that the
   synthetic landing's feature strings normalise to keys of it; it fails because the name does not
   exist. GREEN: add the dictionary, switch `src/synthetic/landing.py` and the four test modules
   to invented wordings. The number-normalisation tests keep their numbers and lose the source's
   nouns.
-- [ ] **1.3 Source wordings by digest.** RED: a test asserts that the module has no
+- [x] **1.3 Source wordings by digest.** RED: a test asserts that the module has no
   `KNOWN_PATTERNS` and that every key of `SOURCE_PATTERN_DIGESTS` is 64 hex characters; it fails
   on the present module. GREEN: replace the 99 clear keys by their digests, merge the one
   existing digest entry, key the source furnishing values by digest. The pin of 1.1 stays green.
 
 ### Phase 2 — The tree
-- [ ] **2.1 Records and runbook.** Validation-first: a throwaway script lists every file line
+- [x] **2.1 Records and runbook.** Validation-first: a throwaway script lists every file line
   that holds a source wording of three or more words. Replace each in the FEATURE-010 technical
   plan and implementation note by the first eight hex characters of its digest, and the runbook's
   example by an invented one. Rewrite the runbook's "add a wording" procedure: read the digest
   from `feature_pattern`, add it to `SOURCE_PATTERN_DIGESTS`, comment the meaning only for
   `unread`. The script then lists nothing; `python dev/tools/validate_workflow.py` passes.
-- [ ] **2.2 The phrase check.** RED: `tests/test_check_leaks.py` gives `find_leaks` a text whose
+- [x] **2.2 The phrase check.** RED: `tests/test_check_leaks.py` gives `find_leaks` a text whose
   third line holds a four-word phrase with a number and a digest set that holds the phrase's
   normalised digest, and expects line 3; it fails because the function knows tokens only. A
   second test expects no finding for a two-word phrase. GREEN: the window pass, fed with
   `SOURCE_PATTERN_DIGESTS`. `python dev/tools/check_leaks.py` then exits 0 on the tree.
-- [ ] **2.3 Guard the guard.** RED: a test writes a temporary file with a source wording
-  reconstructed from a synthetic digest set and expects exit code 1 from the command; GREEN if
-  2.2 already satisfies it, else the smallest fix. Record the check's run time on the whole tree
-  in the implementation note.
+- **2.3 Guard the guard.** Folded into 2.2 at review (L1).
+
+### Phase 3 — Operation
+- [ ] **3.1 Deployment and check (operator, needs approval; added at review, M5).** After the weekly
+  walk that FEATURE-016 task 4.4 measures has ended, deploy the image; `UnknownFeaturePatterns` of
+  the first run equals that of the run before. **Upper bound: $0.01 once.**
 
 ## Files
 
@@ -213,3 +215,10 @@ $0/month — no resources added or changed.
 - **2026-11-22** — Plan written after the architecture review found the source's wordings in
   clear in the public tree.
 - **2026-11-23** — The question of the history is open again, with three options.
+- **2026-12-23** — Reviewed and approved with corrections
+  ([REVIEW-FEATURE-018](../reviews/REVIEW-FEATURE-018.md)): the source rows live in a data file the
+  leak guard reads without DuckDB; the phrase check reads UTF-8; the FEATURE-010 records lose every
+  registry wording, also the short ones; task 2.3 is part of 2.2; task 3.1 deploys and compares.
+- **2026-12-23** — Tasks 1.1 to 2.2 implemented. The registry's pin is unchanged, the tree holds no
+  source wording of three or more words, and the leak guard refuses one in 1.7 s over the tree.
+  Recorded in `dev/plans/implementations/FEATURE-018-feature-wording-digests.md`. Open: 3.1.

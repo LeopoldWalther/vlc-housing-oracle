@@ -103,106 +103,108 @@ technical_plan:
       them.
 
   # wording  =>  target. The implementer copies these 99 entries into KNOWN_PATTERNS unchanged.
+  # Since FEATURE-018 a wording of the source is named by the first eight characters of its
+  # SHA-256, here and below; the full digests are in src/silver/source_patterns.csv.
   registry: |
-      # habitaciones  =>  rooms
-      segunda mano/buen estado  =>  condition
-      construido en #  =>  year_built
-      #ª planta exterior  =>  floor
-      aire acondicionado  =>  has_ac_state
-      con ascensor  =>  has_elevator_state
-      # baños  =>  bathrooms
-      armarios empotrados  =>  has_fitted_wardrobes_state
-      # m² construidos  =>  sqm_built
-      consumo: # kwh/m² año  =>  energy_consumption_kwh_m2
-      # m² construidos, # m² útiles  =>  sqm_built
-      emisiones: # kg co#/m² año  =>  energy_emissions_kg_m2
-      # baño  =>  bathrooms
-      consumo:  =>  energy_consumption_rating
-      plaza de garaje incluida en el precio  =>  parking_included_in_price
-      balcón  =>  has_balcony_state
-      terraza  =>  has_terrace_state
-      trastero  =>  has_storage_room_state
-      sin ascensor  =>  has_elevator_state
-      no dispone de calefacción  =>  has_heating
-      emisiones:  =>  energy_emissions_rating
-      amueblado y cocina equipada  =>  furnishing
-      piscina  =>  has_pool_state
-      terraza y balcón  =>  has_terrace_state
-      jardín  =>  has_garden_state
-      parcela de # m²  =>  sqm_plot
-      casa o chalet independiente  =>  property_type
-      calefacción individual: eléctrica  =>  heating_type
-      orientación este  =>  orientation
-      segunda mano/para reformar  =>  condition
-      # plantas  =>  storeys
-      solo acceso exterior adaptado para personas con movilidad reducida  =>  unread
-      # habitación  =>  rooms
-      calefacción individual  =>  heating_scope
-      calefacción individual: bomba de frío/calor  =>  heating_type
-      orientación sur  =>  orientation
-      calefacción individual: gas natural  =>  heating_type
-      bajo exterior  =>  floor
-      orientación sur, este  =>  orientation
-      promoción de obra nueva  =>  condition
-      calefacción central  =>  heating_scope
-      orientación este, oeste  =>  orientation
-      alquilada, con inquilinos  =>  is_tenant_occupied
-      orientación oeste  =>  orientation
-      acceso y vivienda adaptados para personas con movilidad reducida  =>  unread
-      orientación norte  =>  orientation
-      cocina equipada y casa sin amueblar  =>  furnishing
-      chalet adosado  =>  property_type
-      exterior  =>  is_exterior
-      #ª planta interior  =>  floor
-      sin habitación  =>  rooms
-      orientación norte, sur, este, oeste  =>  orientation
-      orientación norte, este  =>  orientation
-      calefacción central: gas  =>  heating_type
-      # planta  =>  storeys
-      orientación norte, sur  =>  orientation
-      plaza de garaje por # € adicionales  =>  unread
-      orientación sur, oeste  =>  orientation
-      en trámite  =>  unread
-      #ª planta  =>  floor
-      cocina sin equipar y casa sin amueblar  =>  furnishing
-      orientación norte, oeste  =>  orientation
-      chalet pareado  =>  property_type
-      casa o chalet  =>  property_type
-      solo interior de la vivienda adaptado para personas con movilidad reducida  =>  unread
-      ocupada ilegalmente qué se considera una vivienda ocupada  =>  is_occupied
-      orientación sur, este, oeste  =>  orientation
-      plaza de garaje por # €/mes adicionales  =>  unread
-      no indicado  =>  unread
-      bajo interior  =>  floor
-      entreplanta exterior  =>  floor
-      sin baños  =>  bathrooms
-      casa de pueblo  =>  property_type
-      orientación norte, sur, este  =>  orientation
-      calefacción central: gasoil  =>  heating_type
-      orientación norte, este, oeste  =>  orientation
-      nuda propiedad qué es la nuda propiedad  =>  is_bare_ownership
-      finca rústica  =>  property_type
-      calefacción individual: gas propano/butano  =>  heating_type
-      chimenea  =>  unread
-      orientación norte, sur, oeste  =>  orientation
-      interior  =>  is_exterior
-      bajo  =>  floor
-      casa rural  =>  property_type
-      masía  =>  property_type
-      entreplanta interior  =>  floor
-      caserón  =>  property_type
-      planta -# exterior  =>  floor
-      semi-sótano exterior  =>  floor
-      casa terrera  =>  property_type
-      entreplanta  =>  floor
-      casa rústica  =>  property_type
-      no dispone de calefacción: eléctrica  =>  has_heating
-      semi-sótano interior  =>  floor
-      segunda mano/  =>  condition
-      calefacción individual: gas  =>  heating_type
-      cortijo  =>  property_type
-      sótano exterior  =>  floor
-      planta -# interior  =>  floor
+      ec38b4a0  =>  rooms
+      71284f8b  =>  condition
+      d8b28e48  =>  year_built
+      fd51b076  =>  floor
+      de5761bd  =>  has_ac_state
+      a895384a  =>  has_elevator_state
+      6b4a569a  =>  bathrooms
+      2d231357  =>  has_fitted_wardrobes_state
+      b8616f22  =>  sqm_built
+      507c63ec  =>  energy_consumption_kwh_m2
+      3f5fd0d5  =>  sqm_built
+      c4df6103  =>  energy_emissions_kg_m2
+      46f0599e  =>  bathrooms
+      9f6ab16a  =>  energy_consumption_rating
+      110b7abd  =>  parking_included_in_price
+      49d00529  =>  has_balcony_state
+      66356f7d  =>  has_terrace_state
+      d1b2fa21  =>  has_storage_room_state
+      b63341d8  =>  has_elevator_state
+      db1995a8  =>  has_heating
+      d25f9862  =>  energy_emissions_rating
+      057d0b94  =>  furnishing
+      73b637a6  =>  has_pool_state
+      c7f13772  =>  has_terrace_state
+      e240dea5  =>  has_garden_state
+      be217c04  =>  sqm_plot
+      68396a17  =>  property_type
+      697ce2bd  =>  heating_type
+      c59ec1dc  =>  orientation
+      af923f84  =>  condition
+      c34810a0  =>  storeys
+      83643d30  =>  unread
+      34ab69e4  =>  rooms
+      86ecd69f  =>  heating_scope
+      af1ee327  =>  heating_type
+      7fe6a494  =>  orientation
+      8bab9540  =>  heating_type
+      a4dd76fa  =>  floor
+      20716e3a  =>  orientation
+      a37cefb9  =>  condition
+      bd1b2cb5  =>  heating_scope
+      c1b36295  =>  orientation
+      c6216810  =>  is_tenant_occupied
+      97a6ac2a  =>  orientation
+      f1261674  =>  unread
+      017c2b10  =>  orientation
+      25ed412a  =>  furnishing
+      d58da91c  =>  property_type
+      a123a777  =>  is_exterior
+      437d2ac6  =>  floor
+      bfc958e4  =>  rooms
+      bbb3ec03  =>  orientation
+      21510d03  =>  orientation
+      390f1a53  =>  heating_type
+      b83319e7  =>  storeys
+      5b803af4  =>  orientation
+      91be9987  =>  unread
+      078a26e6  =>  orientation
+      6c37b396  =>  unread
+      b96b48a1  =>  floor
+      1ecb9985  =>  furnishing
+      35de281b  =>  orientation
+      590bfaae  =>  property_type
+      22569b98  =>  property_type
+      68ca6ef7  =>  unread
+      47151c68  =>  is_occupied
+      5173c9c6  =>  orientation
+      2a9d2831  =>  unread
+      c408bf70  =>  unread
+      38c1d328  =>  floor
+      9959a3ae  =>  floor
+      8ba7a983  =>  bathrooms
+      48ef36c2  =>  property_type
+      5c892276  =>  orientation
+      e97d79da  =>  heating_type
+      97d9490c  =>  orientation
+      9056e05f  =>  is_bare_ownership
+      1a5fdf3a  =>  property_type
+      308c4c16  =>  heating_type
+      73e27ab4  =>  unread
+      57457492  =>  orientation
+      6b6b85ae  =>  is_exterior
+      d6f71334  =>  floor
+      8f02f067  =>  property_type
+      ba919baa  =>  property_type
+      446fbcf4  =>  floor
+      1ae9ea64  =>  property_type
+      a3a9af42  =>  floor
+      d65cf1cf  =>  floor
+      c64e25b2  =>  property_type
+      d037684d  =>  floor
+      805977ec  =>  property_type
+      185efa5e  =>  has_heating
+      63b538c7  =>  floor
+      5866cd19  =>  condition
+      98b05d82  =>  heating_type
+      0e0970b4  =>  property_type
+      7ce40846  =>  floor
+      8867ffb7  =>  floor
 
   # SHA-256 of a wording  =>  target. One wording, on 1,364 listings: it says that the property
   # is exempt from the energy certificate.
@@ -211,9 +213,9 @@ technical_plan:
 
   # wording  =>  furnishing value.
   furnishing_values: |
-      amueblado y cocina equipada  =>  furnished
-      cocina equipada y casa sin amueblar  =>  kitchen_only
-      cocina sin equipar y casa sin amueblar  =>  unfurnished
+      057d0b94  =>  furnished
+      25ed412a  =>  kitchen_only
+      1ecb9985  =>  unfurnished
 
   tasks:
     - id: "1.1"
@@ -498,11 +500,11 @@ technical_plan:
       title: "Synthetic wordings, the report and the metric"
       description: |
         src/synthetic/landing.py: _detail() gains the keyword features, a sequence of strings,
-        with the default ("80 m² construidos", "3 habitaciones"), both wordings of the registry.
+        with the default (b8616f22, ec38b4a0), both wordings of the registry.
         One scenario function, registered in generate_landing_v3, adds three sale listings with
         a card and a detail record and no coordinates, so that none pairs under rule pg1:
-        syn-furnished with the feature "Amueblado y cocina equipada", syn-tenant with
-        "Alquilada, con inquilinos", and syn-novel-feature with "Vistas al mar desde 2
+        syn-furnished with the feature 057d0b94, syn-tenant with
+        c6216810, and syn-novel-feature with "Vistas al mar desde 2
         miradores", which is in no registry.
         src/silver/rebuild.py: ProcessResult gains unknown_feature_patterns (int); _report
         prints `feature_pattern: snapshot <id>` and `listing_feature_label: snapshot <id>` after

@@ -1,0 +1,333 @@
+# Technical plan for FEATURE-018 — Feature wordings by digest. Emitted by the reviewer with the
+# approval of 2026-12-23; it carries corrections M1 to M5 and L1 of the review.
+# Task statuses here are the source of truth for progress.
+
+technical_plan:
+  metadata:
+    for_feature: "FEATURE-018"
+    created_by: "reviewer_agent"
+    created_at: "2026-12-23"
+    version: "1.0"
+    total_tasks: 6
+    estimated_hours: "6"
+    risk_level: "low"
+    critical_path: ["1.1", "1.2", "1.3", "2.1", "2.2", "3.1"]
+    feature_plan: "dev/plans/FEATURE-018-feature-wording-digests.md"
+    reviewed_plan: "dev/reviews/REVIEW-FEATURE-018.md"
+
+  validation:
+    required_checks:
+      - "python-lint-and-test"
+      - "workflow-consistency"
+    # No coverage threshold is configured.
+    min_coverage: null
+    baseline_commands:
+      - "pip install -r requirements.txt -r requirements-dev.txt"
+      - "python -m unittest discover -s tests -t . -v"
+      - "python dev/tools/check_leaks.py"
+      - "python dev/tools/validate_workflow.py"
+      - "ruff check src tests dev && ruff format --check src tests dev"
+    final_commands:
+      - "python -m unittest discover -s tests -t . -v"
+      - "python dev/tools/check_leaks.py"
+      - "python dev/tools/validate_workflow.py"
+      - "ruff check src tests dev && ruff format --check src tests dev"
+
+  conventions: |
+    - No commit message, branch, pull request text, comment or test name quotes a source wording;
+      name one by the first eight hex characters of its digest.
+    - No rule changes: TRANSFORMATION_VERSION stays, no backfill, no SQL statement is edited.
+    - The pin: sort the source rows as "pattern_sha256|target|label_value" (empty for null), join
+      them with a newline, take the SHA-256 of the UTF-8 bytes. Today's value over 100 rows is
+      661bde308854d7416ea46a5b6c498b3e9583721e683f6c9f19877af8c067dfef.
+    - Invented wordings are phrases that no portal would print, and at least one holds a
+      non-ASCII character and one a number.
+
+  tasks:
+    - id: "1.1"
+      title: "Pin today's registry"
+      description: "A characterisation test over the 100 source rows. It passes at once; no production change."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 0.5
+      depends_on: []
+      branch: "feature/feature-wording-digests/1.1-registry-pin"
+      commit_message: "test(silver): pin the feature registry's rows"
+      acceptance_criteria:
+        - "A test computes the pin of the conventions from registry_rows() and compares it with the constant"
+        - "Changing one target or one label value locally turns the test red; the change is undone"
+      tdd: null
+      validation_commands:
+        - "python -m unittest tests.test_silver_feature_registry -v"
+        - "python -m unittest discover -s tests -t . -v"
+      allowed_files:
+        - "tests/test_silver_feature_registry.py"
+      forbidden_files:
+        - "src/**"
+        - "infra/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "tests/test_silver_feature_registry.py"
+
+    - id: "1.2"
+      title: "Invented wordings"
+      description: "SYNTHETIC_PATTERNS maps invented wordings in clear to their target; the generator and the tests use only these."
+      status: "done"
+      complexity: "medium"
+      estimated_hours: 1.5
+      depends_on: ["1.1"]
+      branch: "feature/feature-wording-digests/1.2-invented-wordings"
+      commit_message: "refactor(silver): synthetic landing and tests use invented feature wordings"
+      acceptance_criteria:
+        - "SYNTHETIC_PATTERNS covers every label target, the three furnishing values, at least one listing_detail column and unread; every key is its own wording under feature_wording"
+        - "Its digests are disjoint from the source digests, and registry_rows() returns both sets"
+        - "Every feature string of the synthetic landing is a key of it once normalised, except the one that is unknown on purpose; the run still reports one unknown wording"
+        - "The four test modules hold no source wording of three or more words, except where 1.3 still needs the clear registry; the pin selects the source rows and is unchanged"
+      tdd:
+        red:
+          test_file: "tests/test_silver_feature_registry.py"
+          change: "Tests for the coverage, the disjointness and the generator's feature strings."
+          command: "python -m unittest tests.test_silver_feature_registry -v"
+          expected_failure: "ImportError: cannot import name 'SYNTHETIC_PATTERNS'"
+        green:
+          change: "The dictionary with its furnishing values, both sets in registry_rows(), invented strings in src/synthetic/landing.py and the test modules; counts of 100 become the count of registry_rows()."
+          command: "python -m unittest tests.test_silver_feature_registry -v"
+        refactor:
+          change: "Test names and docstrings speak of a wording, not of the source's phrase."
+          command: "python -m unittest discover -s tests -t . -v && ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest discover -s tests -t . -v"
+        - "ruff check src tests dev && ruff format --check src tests dev"
+      allowed_files:
+        - "src/silver/feature_patterns.py"
+        - "src/synthetic/landing.py"
+        - "tests/test_silver_feature_label.py"
+        - "tests/test_silver_feature_pattern.py"
+        - "tests/test_silver_feature_registry.py"
+        - "tests/test_synthetic_landing.py"
+      forbidden_files:
+        - "src/silver/sql/**"
+        - "infra/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "src/silver/feature_patterns.py"
+        - "src/synthetic/landing.py"
+        - "tests/test_silver_feature_label.py"
+        - "tests/test_silver_feature_pattern.py"
+        - "tests/test_silver_feature_registry.py"
+        - "tests/test_synthetic_landing.py"
+
+    - id: "1.3"
+      title: "Source wordings by digest"
+      description: "The 100 source rows move to a data file; the clear registry is gone (review M2)."
+      status: "done"
+      complexity: "medium"
+      estimated_hours: 1
+      depends_on: ["1.2"]
+      branch: "feature/feature-wording-digests/1.3-source-digests"
+      commit_message: "refactor(silver): list the source's feature wordings by digest"
+      acceptance_criteria:
+        - "src/silver/source_patterns.csv has the header pattern_sha256,target,label_value,meaning and 100 rows with distinct 64-character lower-case hex digests, sorted by digest"
+        - "meaning is an English gloss, filled for every row with target unread and empty otherwise; it is not a translation of the wording's phrasing"
+        - "feature_patterns.py has no KNOWN_PATTERNS and no KNOWN_PATTERN_DIGESTS and reads the file; its docstring says how a wording is added by digest"
+        - "A malformed digest, an unknown target or a duplicate raises ValueError naming the line"
+        - "The pin of 1.1 is unchanged"
+      tdd:
+        red:
+          test_file: "tests/test_silver_feature_registry.py"
+          change: "Tests for the file's shape, the absence of the clear registry and the refusal of a malformed line."
+          command: "python -m unittest tests.test_silver_feature_registry -v"
+          expected_failure: "FileNotFoundError for src/silver/source_patterns.csv"
+        green:
+          change: "A one-off script outside the repository writes the file from the present registry; registry_rows() reads it."
+          command: "python -m unittest tests.test_silver_feature_registry -v"
+        refactor:
+          change: "Remove the tests that only compared clear keys with their digests."
+          command: "python -m unittest discover -s tests -t . -v && ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest tests.test_silver_feature_registry -v"
+        - "python -m unittest discover -s tests -t . -v"
+        - "ruff check src tests dev && ruff format --check src tests dev"
+      allowed_files:
+        - "src/silver/source_patterns.csv"
+        - "src/silver/feature_patterns.py"
+        - "tests/test_silver_feature_label.py"
+        - "tests/test_silver_feature_pattern.py"
+        - "tests/test_silver_feature_registry.py"
+        - "tests/test_synthetic_landing.py"
+      forbidden_files:
+        - "src/silver/sql/**"
+        - "infra/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create:
+        - "src/silver/source_patterns.csv"
+      files_to_modify:
+        - "src/silver/feature_patterns.py"
+        - "tests/test_silver_feature_label.py"
+        - "tests/test_silver_feature_pattern.py"
+        - "tests/test_silver_feature_registry.py"
+        - "tests/test_synthetic_landing.py"
+
+    - id: "2.1"
+      title: "Records, runbook and SQL comment"
+      description: "Replace what the tree still quotes; validation-first with a throwaway script outside the repository (review M3, M4)."
+      status: "done"
+      complexity: "medium"
+      estimated_hours: 1
+      depends_on: ["1.3"]
+      branch: "feature/feature-wording-digests/2.1-tree-without-wordings"
+      commit_message: "docs: the tree no longer quotes the source's feature wordings"
+      acceptance_criteria:
+        - "In the two FEATURE-010 records every registry wording, whatever its length, is replaced by the first eight hex characters of its digest"
+        - "The example in the runbook and in the comment of feature_wording.sql is invented; the macro itself is unchanged"
+        - "The runbook's procedure: read sha256(pattern) and pattern from feature_pattern where target is null, check that the wording is not typed text, add the digest to source_patterns.csv, never write the wording in clear"
+        - "The script finds no source wording of three or more words in any tracked file"
+      tdd: null
+      validation_commands:
+        - "python dev/tools/validate_workflow.py"
+        - "python dev/tools/check_leaks.py"
+        - "python -m unittest discover -s tests -t . -v"
+      allowed_files:
+        - "docs/silver-rebuild.md"
+        - "src/silver/sql/feature_wording.sql"
+        - "dev/plans/technical/FEATURE-010-technical-plan.yaml"
+        - "dev/plans/implementations/FEATURE-010-feature-labels.md"
+      forbidden_files:
+        - "infra/**"
+        - "contracts/**"
+        - "tests/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "docs/silver-rebuild.md"
+        - "src/silver/sql/feature_wording.sql"
+        - "dev/plans/technical/FEATURE-010-technical-plan.yaml"
+        - "dev/plans/implementations/FEATURE-010-feature-labels.md"
+
+    - id: "2.2"
+      title: "The phrase check"
+      description: "The leak guard refuses a written-out source wording of three or more words (review M1, M2, L1)."
+      status: "done"
+      complexity: "medium"
+      estimated_hours: 1.5
+      depends_on: ["2.1"]
+      branch: "feature/feature-wording-digests/2.2-phrase-check"
+      commit_message: "feat(tools): the leak guard refuses a source feature wording"
+      acceptance_criteria:
+        - "Through main, a UTF-8 file whose third line holds an invented four-word phrase with a number and a non-ASCII character, in quotes or a table cell, is reported as path:3 with exit code 1 and without the phrase"
+        - "A two-word phrase and a phrase split over two lines are not reported; a file that is not UTF-8 is skipped by the phrase pass and still scanned for tokens"
+        - "Windows run from three to twelve whitespace-separated words, compared as written and with surrounding quotes and punctuation stripped"
+        - "The guard's normalisation equals feature_wording for numbers with separators, case, outer spaces and non-ASCII text"
+        - "The guard imports the standard library only and reads the digests from src/silver/source_patterns.csv"
+        - "python dev/tools/check_leaks.py exits 0 on the tree; its run time is recorded in the implementation note"
+      tdd:
+        red:
+          test_file: "tests/test_check_leaks.py"
+          change: "The tests of the criteria, with a digest file written by the test."
+          command: "python -m unittest tests.test_check_leaks -v"
+          expected_failure: "TypeError: main() got an unexpected keyword argument for the phrase digests file"
+        green:
+          change: "A phrase pass beside the token pass, with its digests file as a parameter of main that defaults to source_patterns.csv."
+          command: "python -m unittest tests.test_check_leaks -v"
+        refactor:
+          change: "The module docstring describes both passes and their limits."
+          command: "python -m unittest discover -s tests -t . -v && ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest tests.test_check_leaks -v"
+        - "python dev/tools/check_leaks.py"
+        - "python -m unittest discover -s tests -t . -v"
+        - "ruff check src tests dev && ruff format --check src tests dev"
+      allowed_files:
+        - "dev/plans/implementations/FEATURE-018-feature-wording-digests.md"
+        - "dev/tools/check_leaks.py"
+        - "tests/test_check_leaks.py"
+      forbidden_files:
+        - "dev/tools/forbidden_digests.txt"
+        - "src/**"
+        - "infra/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create:
+        - "dev/plans/implementations/FEATURE-018-feature-wording-digests.md"
+      files_to_modify:
+        - "dev/tools/check_leaks.py"
+        - "tests/test_check_leaks.py"
+
+    - id: "3.1"
+      title: "Deployment and check (operator, with approval)"
+      description: "Deploy the image of the merge commit after the weekly walk that FEATURE-016 task 4.4 measures has ended, and compare the metric (review M5). $0 a month, under $0.01 once."
+      status: "not_started"
+      complexity: "low"
+      estimated_hours: 0.5
+      depends_on: ["2.2"]
+      branch: "feature/feature-wording-digests/3.1-deployment-record"
+      commit_message: "docs(plans): FEATURE-018 deployed"
+      acceptance_criteria:
+        - "The saved plan changes only the task definitions and what references them; the owner approved it before the apply"
+        - "The first run after the deployment ends ok and reports the same UnknownFeaturePatterns as the run before"
+        - "The note records both values; the plan is complete and its registry row updated"
+      tdd: null
+      validation_commands:
+        - "python dev/tools/check_leaks.py"
+        - "python dev/tools/validate_workflow.py"
+      allowed_files:
+        - "dev/plans/implementations/FEATURE-018-feature-wording-digests.md"
+        - "dev/plans/FEATURE-018-feature-wording-digests.md"
+        - "dev/plans/README.md"
+        - "dev/plans/technical/FEATURE-018-technical-plan.yaml"
+      forbidden_files:
+        - "src/**"
+        - "tests/**"
+        - "infra/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Set silver_image back to the previous image and apply"
+      files_to_create: []
+      files_to_modify:
+        - "dev/plans/implementations/FEATURE-018-feature-wording-digests.md"
+        - "dev/plans/FEATURE-018-feature-wording-digests.md"
+        - "dev/plans/README.md"
+        - "dev/plans/technical/FEATURE-018-technical-plan.yaml"
+
+  git_workflow:
+    base_branch: "main"
+    integration_branch: "feature/feature-wording-digests/integration"
+    task_branch_strategy: |
+      Create the integration branch from main and commit the review and this file there first, in
+      one docs commit, together with the feature plan's status. Each of tasks 1.1 to 2.2 starts
+      from the integration branch after its predecessor is merged into it; none runs in parallel.
+      Task 3.1 starts from main after the final pull request is merged, with its own small one.
+    integration_strategy: |
+      Merge each verified task branch into the integration branch with --no-ff in the order
+      1.1, 1.2, 1.3, 2.1, 2.2, never rewriting history, and run validation.final_commands there.
+      The final pull request goes from the integration branch to main after task 2.2.
+    commit_strategy: "One focused commit per task, using the task's commit_message"
+    commit_message_format: "<type>(<scope>): <description>"
+    allowed_commit_types: ["feat", "refactor", "test", "docs", "chore"]
+    push_policy: "Never push or open a PR without explicit user approval; the owner's hours for GitHub-visible activity apply"
+    final_pr_title: "refactor: feature wordings by digest"
+    final_pr_description: |
+      Implements FEATURE-018: the feature registry lists wordings by digest, tests and the
+      synthetic landing use invented ones, and the leak guard refuses a wording that is written
+      out. No Silver row changes. See dev/reviews/REVIEW-FEATURE-018.md (approved).
+
+  notes:
+    - "Task tracking in this file, the feature plan and the registry row belongs to every task and is allowed beside its allowed_files."
+    - "handoff/ is untracked and never committed; move it aside before running the leak guard, and put it back."
+    - "One- and two-word phrases are ordinary Spanish: they may stay in tests, but not in the two FEATURE-010 records."
+    - "The question of the git history is the owner's and is asked after the final merge."

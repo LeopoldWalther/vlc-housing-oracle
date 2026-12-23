@@ -333,11 +333,12 @@ Join the table to `listing` on `source` and `source_listing_id`.
 
 The portal lists a listing's features as short strings. This table shows every wording of them,
 so that a fact the portal states and no column holds is noticed in the next run. The rule is
-`src/silver/sql/feature_pattern.sql`; the registry is `src/silver/feature_patterns.py`.
+`src/silver/sql/feature_pattern.sql`; the registry is `src/silver/feature_patterns.py` with
+the source's wordings, by digest, in `src/silver/source_patterns.csv`.
 
 - **A wording** is a feature string with every number replaced by `#`, trimmed and lower-cased
-  (`src/silver/sql/feature_wording.sql`): "80 m² construidos" and "125 m² construidos" are the
-  wording `# m² construidos`. A number may carry thousands and decimal separators.
+  (`src/silver/sql/feature_wording.sql`): "80 m² de muestra" and "125 m² de muestra" are the
+  wording `# m² de muestra`. A number may carry thousands and decimal separators.
 - **A target** is what carries the wording's meaning: a column of `listing`, one of the labels of
   `listing_feature_label`, or `unread` for a meaning that no column carries yet.
 
@@ -353,13 +354,23 @@ Rows are ordered by `listings` descending, then `pattern`.
 
 - **A null `target` is work to do.** The run prints the count as `unknown feature patterns` and
   publishes it as `UnknownFeaturePatterns`; above zero the alarm mails. Read the rows with a
-  null target, decide for each which column or label carries it, and add it to `KNOWN_PATTERNS`
-  with that target, or with `unread` when nothing carries it. A registry change needs no
-  `transformation_version` and no backfill: the next run that processes something recomputes
-  both tables whole.
-- **List a wording by digest when the leak guard refuses it.** A wording that contains a term
-  the leak guard forbids is never written in clear: put the SHA-256 of its UTF-8 bytes into
-  `KNOWN_PATTERN_DIGESTS` instead. Never change the leak guard to make a wording pass.
+  null target and their digests:
+
+  ```sql
+  SELECT lower(to_hex(sha256(to_utf8(pattern)))) AS pattern_sha256, pattern, listings
+  FROM feature_pattern WHERE target IS NULL
+  ```
+
+  For each, check that it is the portal's wording and not text a person typed, decide which
+  column or label carries it, and add a line with the digest and that target to
+  `src/silver/source_patterns.csv`, sorted by digest. A target of `unread` means that nothing
+  carries it; it also gets its `meaning`, in English. A furnishing wording also gets its
+  `label_value`. A registry change needs no `transformation_version` and no backfill: the next run
+  that processes something recomputes both tables whole.
+- **A wording of the source is never written in clear** in this repository, also not in a comment,
+  a test or a commit message: a search for one would lead to the source. Tests and the synthetic
+  landing use the invented wordings of `SYNTHETIC_PATTERNS`. The clear text stays readable in this
+  private table. Never change the leak guard to make a wording pass.
 - **`listings_target_missing` above zero** means the portal states the fact for those listings
   and the column does not hold it. Its repair belongs to the acquisition side, which extracts
   the columns; this repository only reports the count. A listing with a text row and no row in
@@ -367,7 +378,7 @@ Rows are ordered by `listings` descending, then `pattern`.
 - **`unread` wordings** are meanings the landing contract has no column for. They are reported to
   the acquisition side with their counts.
 - **The table is private.** A wording that is not in the registry is text nobody has read, and
-  it could be typed by a person. Publish counts, and wordings of the registry only.
+  it could be typed by a person, and a registered one is the source's. Publish counts only.
 
 ### `listing_feature_label`
 
@@ -854,7 +865,7 @@ finishes, so both see the same commits. Compare counts only; never print rows of
 | `vlc-housing-silver-pending-runs` (heartbeat) | For two days in a row, either no run published `PendingRuns` (no run is starting: the mapping is disabled, the starters are off, or the consumer fails before a task starts) or its smallest value stayed above 0 (runs keep failing or being refused). A day without a data point is filled as one pending run, because CloudWatch would otherwise ignore missing days while older data points exist. | Check the consumer log `/aws/lambda/vlc-housing-silver-consumer`, then the last task log and its run line. |
 | `vlc-housing-silver-queue-age` | A queued message has waited six hours: the mapping is disabled or the consumer keeps failing. | Check the mapping's state and the consumer log. |
 | Budget `vlc-housing-silver-platform` | The month's cost of resources tagged `Project = vlc-housing` passed 80 % of the budget, or its forecast passed 100 %. Mail comes from AWS Budgets, not the topic. The budget, its amount, its filter and the activation of the cost-allocation tags are managed in the owner's private repository for account-wide resources, not in this stack; `infra/silver/budget.tf` only records that they left its state. | Read the bill by service in the Billing console; the run lines show whether runs grew longer. |
-| `vlc-housing-silver-unknown-feature-patterns` | A run found a feature wording that is not in the registry. | Read `feature_pattern` for rows with a null `target` and add them to `src/silver/feature_patterns.py` (see [`feature_pattern`](#feature_pattern)). The alarm clears with the first run after the image with the new registry is deployed; runs with nothing pending leave its state unchanged. |
+| `vlc-housing-silver-unknown-feature-patterns` | A run found a feature wording that is not in the registry. | Read `feature_pattern` for rows with a null `target` and add their digests to `src/silver/source_patterns.csv` (see [`feature_pattern`](#feature_pattern)). The alarm clears with the first run after the image with the new registry is deployed; runs with nothing pending leave its state unchanged. |
 
 ### Run telemetry
 
