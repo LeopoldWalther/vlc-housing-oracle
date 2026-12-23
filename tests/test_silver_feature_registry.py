@@ -7,7 +7,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import duckdb
-import pyarrow as pa
 from pyiceberg.catalog.sql import SqlCatalog
 
 from src.contracts import landing_v3_columns
