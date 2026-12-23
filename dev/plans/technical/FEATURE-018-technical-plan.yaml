@@ -47,7 +47,7 @@ technical_plan:
     - id: "1.1"
       title: "Pin today's registry"
       description: "A characterisation test over the 100 source rows. It passes at once; no production change."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.5
       depends_on: []
