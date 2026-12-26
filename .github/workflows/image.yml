@@ -1,9 +1,9 @@
 # Builds the Silver image on every pull request and publishes it on main.
 #
 # No AWS credential exists in this repository: the image goes to the GitHub container registry
-# with the workflow's own token, and the Fargate task pulls it as a public image. The task runs an
-# exact commit tag set by Terraform, never "latest", so a new image runs only after the operator
-# deploys it.
+# with the workflow's own token, and the Fargate task pulls it as a public image. The task runs the
+# digest Terraform names, never a tag, so a new image runs only after the operator deploys it. The
+# run's summary holds that digest; the commit tag exists to look an image up.
 
 name: Image
 
@@ -44,11 +44,21 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build, and push on main
+        id: build
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           platforms: linux/arm64
           push: ${{ github.event_name == 'push' }}
-          tags: |
-            ${{ env.IMAGE }}:${{ github.sha }}
-            ${{ env.IMAGE }}:latest
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+
+      - name: Write commit and digest to the job summary
+        if: github.event_name == 'push'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          {
+            echo "Commit: \`$GITHUB_SHA\`"
+            echo
+            echo "silver_image: \`$IMAGE@$DIGEST\`"
+          } >> "$GITHUB_STEP_SUMMARY"

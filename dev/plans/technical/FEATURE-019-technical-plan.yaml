@@ -218,7 +218,7 @@ technical_plan:
     - id: "1.5"
       title: "The image by digest only"
       description: "The validation of silver_image accepts a digest reference alone. The workflow pushes the commit tag only and writes commit and digest to the job summary."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 1.0
       depends_on: ["1.4"]
