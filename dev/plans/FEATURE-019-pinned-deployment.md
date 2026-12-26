@@ -1,6 +1,6 @@
 # FEATURE-019 — Pinned deployment: every input by content, every switch a variable
 
-**Status:** 🔵 Planned · **Effort:** M (~6h) · **Priority:** Medium
+**Status:** 🟡 In progress · **Effort:** M (~6h) · **Priority:** Medium
 **Branch root:** `feature/pinned-deployment` · **Created:** 2026-11-22 · **Updated:** 2026-12-25
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-019.md`).
@@ -121,7 +121,7 @@ against a SQLite catalog with 2 GB of memory.
 
 ### Phase 1 — Pins (ships on its own)
 
-- [ ] **1.1 `handoff/` is ignored.** RED: `tests/test_tooling_pins.py` asserts that
+- [x] **1.1 `handoff/` is ignored.** RED: `tests/test_tooling_pins.py` asserts that
     `git check-ignore -q handoff/probe` exits 0; it exits 1 today. GREEN: `/handoff/` in
     `.gitignore`. The leak guard then stops reading the directory, which is correct: it can no
     longer be staged by accident.

@@ -6,6 +6,7 @@ than what was agreed - and the failure mode is a green pull request that a later
 """
 
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -71,6 +72,15 @@ class TestToolingPins(unittest.TestCase):
         for runner in runners:
             with self.subTest(runner=runner):
                 self.assertNotIn("latest", runner, "pin the runner image, e.g. ubuntu-24.04")
+
+
+class TestIgnoredDirectories(unittest.TestCase):
+    def test_the_handoff_directory_cannot_be_staged_by_accident(self) -> None:
+        ignored = subprocess.run(
+            ["git", "check-ignore", "-q", "handoff/probe"], cwd=REPO_ROOT, check=False
+        )
+
+        self.assertEqual(0, ignored.returncode, "handoff/ holds private notes: ignore it")
 
 
 if __name__ == "__main__":
