@@ -81,7 +81,7 @@ technical_plan:
     - id: "1.2"
       title: "Actions by commit"
       description: "Every uses: names the commit its major tag points to, with the release as a trailing comment."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.5
       depends_on: ["1.1"]
