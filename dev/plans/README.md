@@ -25,19 +25,21 @@ speculative roadmap: add a row only when its top-level plan exists.
 | FEATURE-016 | [Alarms for silence, a run-time limit and run telemetry](FEATURE-016-silence-alarms.md) | 🟡 In progress | `feature/silence-alarms` | M (~10h) | High | architect |
 | FEATURE-017 | [Labeller run safety: a served version, one run at a time, stable answers](FEATURE-017-labeller-run-safety.md) | 🟢 Complete | `feature/labeller-run-safety` | M (~10h) | High | architect |
 | FEATURE-018 | [Feature wordings by digest: the tree no longer quotes the source](FEATURE-018-feature-wording-digests.md) | 🟡 In progress | `feature/feature-wording-digests` | S (~6h) | High | architect |
-| FEATURE-019 | [Pinned deployment: one commit, one digest, one reviewed plan](FEATURE-019-pinned-deployment.md) | 🔵 Planned | `feature/pinned-deployment` | M (~9h) | Medium | architect |
+| FEATURE-019 | [Pinned deployment: every input by content, every switch a variable](FEATURE-019-pinned-deployment.md) | 🔵 Planned | `feature/pinned-deployment` | M (~6h) | Medium | architect |
 | FEATURE-020 | [Run manifest, rollback and snapshot expiry](FEATURE-020-run-manifest.md) | 🔵 Planned | `feature/run-manifest` | M (~14h) | High | architect |
 | FEATURE-021 | [Silver follows landing v4, and the contract has one source](FEATURE-021-landing-v4.md) | 🔵 Planned | `feature/landing-v4` | M (~12h) | Medium | architect |
 | FEATURE-022 | [One declaration per Silver table, and `rebuild.py` cut into modules](FEATURE-022-table-registry.md) | 🔵 Planned | `feature/table-registry` | L (~18h) | Medium | architect |
 | FEATURE-023 | [A way past a refused commit, and a writer lease](FEATURE-023-refused-commit-quarantine.md) | 🔵 Planned | `feature/refused-commit-quarantine` | L (~16h) | Medium | architect |
 | FEATURE-024 | [Redaction r3, a residue count per run and the privacy record](FEATURE-024-redaction-r3.md) | 🔵 Planned | `feature/redaction-r3` | L (~14h) | Medium | architect |
 | FEATURE-025 | [One AWS tag convention, and the budget leaves the Silver stack](FEATURE-025-tag-convention.md) | 🟢 Complete | `feature/tag-convention` | S (~3h) | Medium | architect |
+| FEATURE-028 | [Apply from CI: a stored plan of one commit, applied by a second click](FEATURE-028-apply-from-ci.md) | 🔵 Planned | `feature/apply-from-ci` | M (~10h) | Medium | architect |
 
 **Status legend:** 🔵 Planned · 🟡 In progress · 🟢 Complete · 🔴 Blocked · ⚪ Superseded
 
 FEATURE-014 is not in this table: its plan was dropped before review and lives only on a parked
 branch. FEATURE-015 to FEATURE-024 come from the architecture review of 2026-11-22 and are numbered
-in the order they are meant to land; each plan's Dependencies section says why.
+in the order they are meant to land; each plan's Dependencies section says why. FEATURE-026 and
+FEATURE-027 are planned in the acquisition repository.
 
 ## Branch conventions
 
