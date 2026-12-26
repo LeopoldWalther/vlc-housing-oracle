@@ -55,7 +55,9 @@ class TestImageWorkflow(unittest.TestCase):
         )
 
     def test_a_push_writes_commit_and_digest_to_the_job_summary(self) -> None:
-        steps = [step for step in self.workflow.split("\n      - ") if "GITHUB_STEP_SUMMARY" in step]
+        steps = [
+            step for step in self.workflow.split("\n      - ") if "GITHUB_STEP_SUMMARY" in step
+        ]
 
         self.assertEqual(1, len(steps), "one step writes the job summary")
         self.assertIn("if: github.event_name == 'push'", steps[0])
