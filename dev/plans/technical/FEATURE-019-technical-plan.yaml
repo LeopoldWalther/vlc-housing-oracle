@@ -266,7 +266,7 @@ technical_plan:
     - id: "1.6"
       title: "Dependabot"
       description: "One grouped pull request a month for github-actions and one for docker; minor and major updates of python are ignored."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.5
       depends_on: ["1.5"]

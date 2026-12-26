@@ -796,6 +796,26 @@ daily 05:30 UTC Scheduler ─┘          │
 | `consumer_reserved_concurrency` | `1` | Caps only this function; `null` on an account whose concurrency limit is 10, where AWS refuses any reservation. |
 | `run_time_limit_seconds` | `1800` | A queued Silver run is ended after this many seconds (exit 124). It must fit the consumer's window: limit + 300 ≤ 3 × 840 s. |
 
+### Renewing the pins
+
+Everything the image is built from is named by content: the workflows' actions by commit, the base
+image by digest, every Python package by version in `constraints.txt`. Dependabot opens one pull
+request a month for the actions and one for the base image.
+
+- **A base-image pull request.** When it names a new patch release of Python, its checks fail until
+    `.python-version` names the same version: change it in the same pull request, and install that
+    version locally. When the image build fails at the comparison with `constraints.txt`, commit a
+    new lock there as well.
+- **A Python package.** By hand: change its version in `requirements.txt` and generate a new lock.
+
+The lock is what `pip freeze` prints in the base image after installing `requirements.txt`:
+
+```bash
+docker run --rm --platform linux/arm64 -v "$PWD/requirements.txt:/requirements.txt:ro" \
+    "$(sed -n 's/^FROM //p' Dockerfile)" \
+    sh -c 'pip install -q -r /requirements.txt >&2 && pip freeze' > constraints.txt
+```
+
 ### First deployment
 
 ```bash
