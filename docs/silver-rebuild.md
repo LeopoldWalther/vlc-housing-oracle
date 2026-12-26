@@ -655,7 +655,7 @@ texts are submitted again.
 
 ### Turning the labeller off
 
-Set `labeller_enabled = false` and apply: the consumer's labeller variables are emptied and it
+Set `labeller_enabled = false` and [apply](#applying-a-change): the consumer's labeller variables are emptied and it
 starts no labeller any more. Silver goes on
 writing `listing_text_label` from the answers already stored. Open batches end at the provider
 and are collected once the labeller runs again, within 29 days.
@@ -714,7 +714,7 @@ enters the repository. Once a year, when a new edition is out:
 
 5. **Point the task at it:** set `census_sections` to
     `s3://<lake-bucket>/reference/v1/census_sections/vintage=<date>` in the git-ignored tfvars,
-    plan and apply. Only the task definition changes. The next run that processes something
+    then [plan and apply](#applying-a-change). Only the task definition changes. The next run that processes something
     replaces `listing_location` whole with the new vintage on every row; the old vintage stays
     in the lake.
 
@@ -768,8 +768,11 @@ daily 05:30 UTC Scheduler ─┘          │
     consumer passes the definition's tags on to every task it starts, Silver's and the
     labeller's, so the platform budget counts the tasks.
 - **Image.** GitHub Actions builds the image on every push to `main` and publishes
-    `ghcr.io/<owner>/vlc-housing-oracle-silver:<sha>`. A new image runs only after `silver_image`
-    is set to its SHA tag and applied; `latest` is refused by validation. DuckDB's extensions
+    `ghcr.io/<owner>/vlc-housing-oracle-silver` under the commit's tag. A new image runs only after
+    `silver_image` is set to its digest and [applied](#applying-a-change); validation refuses every tag, because a tag
+    can be moved. The run's summary on GitHub shows the reference to copy. For a commit already
+    built, `docker buildx imagetools inspect ghcr.io/<owner>/vlc-housing-oracle-silver:<sha>`
+    prints it: take the first `Digest`, the one of the image index. DuckDB's extensions
     (`httpfs`, `aws`, `spatial`) are installed when the image is built, so a run downloads none.
 - **Reference data.** The task's role may read `reference/v1/` of the lake bucket and cannot
     write it; the operator uploads a vintage. Which vintage a run reads is the variable
@@ -780,7 +783,7 @@ daily 05:30 UTC Scheduler ─┘          │
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `lake_bucket` | — | The private bucket holding landing, reference data and Silver. |
-| `silver_image` | — | The image by commit SHA or digest. |
+| `silver_image` | — | The image by digest, `ghcr.io/<owner>/vlc-housing-oracle-silver@sha256:<digest>`. |
 | `census_sections` | `""` | The census-section vintage the task reads, `s3://<lake-bucket>/reference/v1/census_sections/vintage=<date>`; empty passes no `--census-sections`, and the task writes no `listing_location`. |
 | `label_model_id` | — | The Claude API model of the current `label_version`, `claude-haiku-5-5` for `tl3`. |
 | `label_api_key_parameter` | — | The name of the Parameter Store SecureString that holds the Claude API key. |
@@ -793,31 +796,112 @@ daily 05:30 UTC Scheduler ─┘          │
 | `consumer_reserved_concurrency` | `1` | Caps only this function; `null` on an account whose concurrency limit is 10, where AWS refuses any reservation. |
 | `run_time_limit_seconds` | `1800` | A queued Silver run is ended after this many seconds (exit 124). It must fit the consumer's window: limit + 300 ≤ 3 × 840 s. |
 
-### First deployment
+### Renewing the pins
+
+Everything the image is built from is named by content: the workflows' actions by commit, the base
+image by digest, every Python package by version in `constraints.txt`. Dependabot opens one pull
+request a month for the actions and one for the base image.
+
+- **A base-image pull request.** When it names a new patch release of Python, its checks fail until
+    `.python-version` names the same version: change it in the same pull request, and install that
+    version locally. When the image build fails at the comparison with `constraints.txt`, commit a
+    new lock there as well.
+- **A Python package.** By hand: change its version in `requirements.txt` and generate a new lock.
+
+The lock is what `pip freeze` prints in the base image after installing `requirements.txt`:
+
+```bash
+docker run --rm --platform linux/arm64 -v "$PWD/requirements.txt:/requirements.txt:ro" \
+    "$(sed -n 's/^FROM //p' Dockerfile)" \
+    sh -c 'pip install -q -r /requirements.txt >&2 && pip freeze' > constraints.txt
+```
+
+### Applying a change
+
+Every change of a setting or of the image is a saved plan that is read and then applied:
 
 ```bash
 cd infra/silver
-terraform init -backend-config=backend.tfvars
-terraform plan -out=tfplan        # both starters off
+terraform plan -out=tfplan
+terraform show tfplan        # read it: only what the change needs
 terraform apply tfplan
 ```
 
-Confirm the SNS subscription mail, run one backfill (below), compare its counts with a local
-backfill of the same landing, then set `trigger_enabled = true` and `catch_up_enabled = true` and
-apply again.
+Terraform applies exactly the plan that was read and refuses it when the state has changed since.
+A new image changes two task definitions and the consumer's environment. The plan file holds
+account values: git ignores it, and it is deleted after the apply.
+
+No switch Terraform manages is turned by an AWS command: the next apply would turn it back. A
+switch that is off for an hour is an argument of the plan, `-var consumer_enabled=false`, not an
+edit of the tfvars that somebody has to undo.
+
+### First deployment
+
+Run `terraform init -backend-config=backend.tfvars` in `infra/silver`, then
+[apply](#applying-a-change) with both starters off. Confirm the SNS subscription mail, run one
+backfill (below), compare its counts with a local backfill of the same landing, then set
+`trigger_enabled = true` and `catch_up_enabled = true` and apply again.
+
+### Rehearsing in the image
+
+Before an image with a rule change is deployed, or a backfill is run in AWS, run the backfill on a
+laptop in that very image: named by the digest that will be deployed, with the task's 2 GB of
+memory and without a network, so it can reach neither AWS nor a download.
+
+```bash
+IMAGE=ghcr.io/<owner>/vlc-housing-oracle-silver@sha256:<digest>
+REHEARSAL=<private-directory-outside-the-repository>
+mkdir -p "$REHEARSAL/silver"
+for prefix in landing/v3 reference/v1 enrichment/v1/text_label; do
+    aws s3 sync "s3://<lake-bucket>/$prefix" "$REHEARSAL/lake/$prefix"
+done
+
+rehearse() {
+    docker run --rm --platform linux/arm64 --network none --memory 2g --memory-swap 2g \
+        -v "$REHEARSAL/lake:/lake:ro" -v "$REHEARSAL/silver:/silver" \
+        -e PYICEBERG_CATALOG__REHEARSAL__TYPE=sql \
+        -e PYICEBERG_CATALOG__REHEARSAL__URI=sqlite:////silver/catalog.db \
+        -e PYICEBERG_CATALOG__REHEARSAL__WAREHOUSE=file:///silver \
+        "$@"
+}
+rehearse "$IMAGE" --landing /lake/landing/v3 --catalog rehearsal --mode backfill \
+    --census-sections "/lake/reference/v1/census_sections/vintage=<date>" \
+    --text-labels /lake/enrichment/v1/text_label
+```
+
+It must end with exit code 0. Then count every table's rows in the rehearsal and in Silver, where
+`silver` is the Glue catalog of [Catalog entries](#catalog-entries):
+
+```bash
+COUNT='
+import sys
+from pyiceberg.catalog import load_catalog
+catalog = load_catalog(sys.argv[1])
+for name in sorted(catalog.list_tables("vlc_housing_silver")):
+    print(name[-1], catalog.load_table(name).scan().count())
+'
+rehearse --entrypoint python "$IMAGE" -c "$COUNT" rehearsal > "$REHEARSAL/rehearsal.txt"
+python -c "$COUNT" silver > "$REHEARSAL/current.txt"
+diff "$REHEARSAL/current.txt" "$REHEARSAL/rehearsal.txt"
+```
+
+Sync when no run is active, so both hold the same commits. A table may differ only where the
+change says so. The run line's `peak_rss_mib` is a hint, not a proof, that 2 GB are enough on
+Fargate: compare it with the last backfill's. Delete the directory afterwards; it holds real data.
 
 ### A manual backfill in AWS
 
-Disable the event source mapping first, so no queued run starts while the backfill rewrites the
-tables (a running backfill would be adopted, but a queued run arriving between two of its
-commits must not start beside it):
+[Rehearse it](#rehearsing-in-the-image) first. Then turn the consumer off, so no queued run starts
+while the backfill rewrites the tables (a running backfill would be adopted, but a queued run
+arriving between two of its commits must not start beside it). Nothing else is applied until the
+backfill has ended:
 
 ```bash
-N=vlc-housing-silver
-UUID=$(aws lambda list-event-source-mappings --function-name $N-consumer \
-    --query 'EventSourceMappings[0].UUID' --output text)
-aws lambda update-event-source-mapping --uuid "$UUID" --no-enabled
+terraform -chdir=infra/silver plan -var consumer_enabled=false -out=tfplan
+terraform -chdir=infra/silver show tfplan    # the event source mapping only
+terraform -chdir=infra/silver apply tfplan
 
+N=vlc-housing-silver
 SUBNETS=$(aws ec2 describe-subnets --filters Name=default-for-az,Values=true \
     --query 'Subnets[].SubnetId' --output text | tr '\t' ',')
 SG=$(aws ec2 describe-security-groups --filters Name=group-name,Values=$N \
@@ -827,8 +911,10 @@ aws ecs run-task --cluster $N --task-definition $N --launch-type FARGATE \
     --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SG],assignPublicIp=ENABLED}" \
     --overrides '{"containerOverrides":[{"name":"silver","command":["--landing","s3://<lake-bucket>/landing/v3","--catalog","silver","--mode","backfill","--metrics","--census-sections","s3://<lake-bucket>/reference/v1/census_sections/vintage=<date>","--text-labels","s3://<lake-bucket>/enrichment/v1/text_label"]}]}'
 
-# when the task stopped with exit code 0:
-aws lambda update-event-source-mapping --uuid "$UUID" --enabled
+# when the task stopped with exit code 0, plan without the argument: the consumer is on again
+terraform -chdir=infra/silver plan -out=tfplan
+terraform -chdir=infra/silver show tfplan
+terraform -chdir=infra/silver apply tfplan
 ```
 
 The override replaces the task definition's whole command, so it names every argument the
@@ -836,25 +922,28 @@ scheduled runs get. Leave `--census-sections` and its vintage out only while `ce
 is not set: a backfill without them rewrites every other table and leaves `listing_location` as it
 was. Keep `--text-labels`: a backfill without it leaves `listing_text_label` as it was.
 
-Messages queued meanwhile stay in the queue and run once the mapping is enabled again.
+Messages queued meanwhile stay in the queue and run once the consumer is on again.
 
 The backfill runs without a run-time limit: the override names no `--run-time-limit`.
 `--propagate-tags` gives the task the project tag, so the budget counts it. The alarms tolerate a
-disabled mapping for a while: the queue-age alarm mails once a queued message has waited six
-hours, the heartbeat once Silver has not caught up for two days. Enable the mapping when the
+consumer that is off for a while: the queue-age alarm mails once a queued message has waited six
+hours, the heartbeat once Silver has not caught up for two days. Turn the consumer on when the
 backfill ends and both clear with the next run.
 
-**A new rule or redaction version.** Deploy the image that carries it first, then run the
-backfill above. Incremental starts in between are refused with exit code 3, write nothing and mail
-once each; disabling the mapping as above avoids them. Finish a started backfill under the same
-image: one that stopped before its ingest log leaves the old versions in the log, so incremental
-runs stay refused until a backfill completes.
+**A new rule or redaction version.** Rehearse the image that carries it, set
+`silver_image` to its digest and run the backfill above: its first plan then deploys the image and
+turns the consumer off in one apply. With the consumer on, incremental starts before the backfill
+are refused with exit code 3, write nothing and mail once each. Finish a started backfill under
+the same image: one that stopped before its ingest log leaves the old versions in the log, so
+incremental runs stay refused until a backfill completes.
 
 ### The equality check
 
 After a backfill, sync the same landing and compare every table's row count, and the ingest log
-against the commits, with a local backfill into a SQLite catalog. Sync right after the task
-finishes, so both see the same commits. Compare counts only; never print rows of real data.
+against the commits, with a local backfill into a SQLite catalog: the commands of
+[Rehearsing in the image](#rehearsing-in-the-image) with an empty `silver` directory. Sync right
+after the task finishes, so both see the same commits. Compare counts only; never print rows of
+real data.
 
 ### Alarms and failure mail
 
@@ -899,8 +988,8 @@ because the pending runs are still pending in landing. **Never redrive it.**
 
 ### Turning it off
 
-Set `trigger_enabled = false` and `catch_up_enabled = false` and apply. Queued messages stay up
-to four days; disable `consumer_enabled` as well to stop the consumer from reading them. Two days
+Set `trigger_enabled = false` and `catch_up_enabled = false` and [apply](#applying-a-change). Queued messages stay up
+to four days; set `consumer_enabled = false` as well to stop the consumer from reading them. Two days
 later the heartbeat alarm mails once, because no run publishes `PendingRuns` any more; that mail
 is expected while Silver is off.
 
@@ -970,13 +1059,15 @@ SELECT * FROM iceberg_scan('<metadata-location>', snapshot_from_id => <snapshot-
 
 ### Rolling back
 
-Disable the starters (or the event source mapping), then roll every table back to the snapshots of
+Turn the consumer off as for [a manual backfill](#a-manual-backfill-in-aws), then roll every table back to the snapshots of
 the same earlier run, the ingest log included, so the runs after it become pending again:
 
 ```python
 table = load_catalog("silver").load_table("vlc_housing_silver.listing")
 table.manage_snapshots().rollback_to(<snapshot-id>).commit()
 ```
+
+Turn the consumer on again with a plan without the argument.
 
 A whole-history rollback is simpler as a backfill. Snapshots are not expired yet; the first feature
 that pins a snapshot for a training dataset sets the expiry policy.

@@ -1,0 +1,419 @@
+# Technical plan for FEATURE-019 — Pinned deployment. Emitted by the reviewer with the approval of
+# 2026-12-25. Task statuses here are the source of truth for progress.
+
+technical_plan:
+  metadata:
+    for_feature: "FEATURE-019"
+    created_by: "reviewer_agent"
+    created_at: "2026-12-25"
+    version: "1.0"
+    total_tasks: 8
+    estimated_hours: "6"
+    risk_level: "low"
+    critical_path: ["1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "2.1", "2.2"]
+    feature_plan: "dev/plans/FEATURE-019-pinned-deployment.md"
+    reviewed_plan: "dev/reviews/REVIEW-FEATURE-019.md"
+
+  validation:
+    required_checks:
+      - "python-lint-and-test"
+      - "terraform-validate"
+      - "workflow-consistency"
+    # No coverage threshold is configured.
+    min_coverage: null
+    baseline_commands:
+      - "pip install -r requirements.txt -r requirements-dev.txt"
+      - "python -m unittest discover -s tests -t . -v"
+      - "python dev/tools/check_leaks.py"
+      - "python dev/tools/validate_workflow.py"
+      - "ruff check src tests dev && ruff format --check src tests dev"
+      - "terraform -chdir=infra/silver init -backend=false && terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+    final_commands:
+      - "python -m unittest discover -s tests -t . -v"
+      - "python dev/tools/check_leaks.py"
+      - "python dev/tools/validate_workflow.py"
+      - "ruff check src tests dev && ruff format --check src tests dev"
+      - "terraform -chdir=infra/silver init -backend=false && terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+      - "docker build --platform linux/arm64 -t silver-local ."
+
+  tasks:
+    - id: "1.1"
+      title: "handoff/ is ignored"
+      description: "The directory can no longer be staged; the leak guard stops reading it."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 0.25
+      depends_on: []
+      branch: "feature/pinned-deployment/1.1-ignore-handoff"
+      commit_message: "chore: ignore the handoff directory"
+      acceptance_criteria:
+        - "git check-ignore -q handoff/probe exits 0"
+        - "git status no longer lists handoff/ when it exists"
+      tdd:
+        red:
+          test_file: "tests/test_tooling_pins.py"
+          change: "A test runs git check-ignore -q handoff/probe in the repository and expects exit code 0."
+          command: "python -m unittest tests.test_tooling_pins -v"
+          expected_failure: "AssertionError: 1 != 0"
+        green:
+          change: "/handoff/ in .gitignore."
+          command: "python -m unittest tests.test_tooling_pins -v"
+        refactor:
+          change: "None expected."
+          command: "ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest tests.test_tooling_pins -v"
+        - "python dev/tools/check_leaks.py"
+      allowed_files:
+        - ".gitignore"
+        - "tests/test_tooling_pins.py"
+      forbidden_files:
+        - "src/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - ".gitignore"
+        - "tests/test_tooling_pins.py"
+
+    - id: "1.2"
+      title: "Actions by commit"
+      description: "Every uses: names the commit its major tag points to, with the release as a trailing comment."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 0.5
+      depends_on: ["1.1"]
+      branch: "feature/pinned-deployment/1.2-actions-by-commit"
+      commit_message: "ci: pin every action to a commit"
+      acceptance_criteria:
+        - "Every uses: line of every workflow file ends in @ and 40 hex digits before the comment"
+        - "The eight commits are the ones the current tags resolve to on the day, looked up with gh api repos/<action>/commits/<tag>"
+      tdd:
+        red:
+          test_file: "tests/test_tooling_pins.py"
+          change: "A test reads all files of .github/workflows and checks every uses: line; it fails when there is none."
+          command: "python -m unittest tests.test_tooling_pins -v"
+          expected_failure: "Eight failing subtests, one per uses: line"
+        green:
+          change: "The eight lines."
+          command: "python -m unittest tests.test_tooling_pins -v"
+        refactor:
+          change: "One helper that lists the uses: lines."
+          command: "ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest tests.test_tooling_pins -v"
+        - "python -m unittest discover -s tests -t . -v"
+      allowed_files:
+        - ".github/workflows/ci.yml"
+        - ".github/workflows/image.yml"
+        - "tests/test_tooling_pins.py"
+      forbidden_files:
+        - "src/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - ".github/workflows/ci.yml"
+        - ".github/workflows/image.yml"
+        - "tests/test_tooling_pins.py"
+
+    - id: "1.3"
+      title: "Base image by digest, on the Python production runs"
+      description: "The FROM line is python:3.12.16-slim@sha256:<index digest>; .python-version becomes 3.12.16."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 0.5
+      depends_on: ["1.2"]
+      branch: "feature/pinned-deployment/1.3-base-image-digest"
+      commit_message: "build: pin the base image by digest, Python 3.12.16"
+      acceptance_criteria:
+        - "The FROM line names the version of .python-version and a digest of 64 hex digits"
+        - "The digest is that of the image index, not of one platform"
+        - "docker build . passes; python -V in the image prints 3.12.16"
+      tdd:
+        red:
+          test_file: "tests/test_tooling_pins.py"
+          change: "A test compares the FROM line with python:<.python-version>-slim@sha256:<64 hex>."
+          command: "python -m unittest tests.test_tooling_pins -v"
+          expected_failure: "AssertionError: python:3.12-slim does not match"
+        green:
+          change: ".python-version and the FROM line."
+          command: "python -m unittest tests.test_tooling_pins -v"
+        refactor:
+          change: "None expected."
+          command: "ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest tests.test_tooling_pins -v"
+        - "docker build --platform linux/arm64 -t silver-local ."
+        - "python -m unittest discover -s tests -t . -v"
+      allowed_files:
+        - "Dockerfile"
+        - ".python-version"
+        - "tests/test_tooling_pins.py"
+      forbidden_files:
+        - "src/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "Dockerfile"
+        - ".python-version"
+        - "tests/test_tooling_pins.py"
+
+    - id: "1.4"
+      title: "Lock of transitive versions"
+      description: "constraints.txt is the output of pip freeze in the base image of 1.3 after installing requirements.txt. Dockerfile and ci.yml install with -c; the image build runs pip freeze and compares it with the file."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 1.0
+      depends_on: ["1.3"]
+      branch: "feature/pinned-deployment/1.4-lock"
+      commit_message: "build: lock the transitive package versions"
+      acceptance_criteria:
+        - "Every line is name==version, and the four packages of requirements.txt appear with the same version"
+        - "docker build . passes, and fails after one line of the lock is removed; the removal is undone"
+        - "CI installs requirements.txt and requirements-dev.txt with -c constraints.txt"
+      tdd:
+        red:
+          test_file: "tests/test_tooling_pins.py"
+          change: "Tests for the file's form, its agreement with requirements.txt (names without extras) and -c constraints.txt in both install lines."
+          command: "python -m unittest tests.test_tooling_pins -v"
+          expected_failure: "FileNotFoundError: constraints.txt"
+        green:
+          change: "The file, !constraints.txt in .dockerignore, both install lines, and the comparison in the Dockerfile's install step."
+          command: "python -m unittest tests.test_tooling_pins -v"
+        refactor:
+          change: "None expected."
+          command: "ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest tests.test_tooling_pins -v"
+        - "docker build --platform linux/arm64 -t silver-local ."
+        - "python -m unittest discover -s tests -t . -v"
+      allowed_files:
+        - "constraints.txt"
+        - ".dockerignore"
+        - "Dockerfile"
+        - ".github/workflows/ci.yml"
+        - "tests/test_tooling_pins.py"
+      forbidden_files:
+        - "src/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create:
+        - "constraints.txt"
+      files_to_modify:
+        - ".dockerignore"
+        - "Dockerfile"
+        - ".github/workflows/ci.yml"
+        - "tests/test_tooling_pins.py"
+
+    - id: "1.5"
+      title: "The image by digest only"
+      description: "The validation of silver_image accepts a digest reference alone. The workflow pushes the commit tag only and writes commit and digest to the job summary."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 1.0
+      depends_on: ["1.4"]
+      branch: "feature/pinned-deployment/1.5-digest-only"
+      commit_message: "feat(infra): the Silver image is named by digest only"
+      acceptance_criteria:
+        - "The pattern accepts ghcr.io/<owner>/vlc-housing-oracle-silver@sha256:<64 hex> and refuses a 7- and a 40-digit tag, latest and a tag with a digest"
+        - "image.yml pushes no latest and writes the build step's digest output to GITHUB_STEP_SUMMARY on a push"
+        - "The runbook (Running in AWS: Image; Settings: silver_image) says digest, and how to look one up for a commit already built"
+      tdd:
+        red:
+          test_file: "tests/test_deployment_pins.py"
+          change: "Tests that read the regex of silver_image from variables.tf and apply it to synthetic references, and that read image.yml's tags and summary step."
+          command: "python -m unittest tests.test_deployment_pins -v"
+          expected_failure: "The tag reference is accepted; latest is pushed; no summary step exists"
+        green:
+          change: "The pattern with its error message, the variable's description, image.yml with its header comment, the two runbook places."
+          command: "python -m unittest tests.test_deployment_pins -v"
+        refactor:
+          change: "None expected."
+          command: "ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest tests.test_deployment_pins -v"
+        - "terraform -chdir=infra/silver init -backend=false && terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+        - "python -m unittest discover -s tests -t . -v"
+        - "python dev/tools/check_leaks.py"
+      allowed_files:
+        - "tests/test_deployment_pins.py"
+        - "infra/silver/variables.tf"
+        - ".github/workflows/image.yml"
+        - "docs/silver-rebuild.md"
+      forbidden_files:
+        - "src/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create:
+        - "tests/test_deployment_pins.py"
+      files_to_modify:
+        - "infra/silver/variables.tf"
+        - ".github/workflows/image.yml"
+        - "docs/silver-rebuild.md"
+
+    - id: "1.6"
+      title: "Dependabot"
+      description: "One grouped pull request a month for github-actions and one for docker; minor and major updates of python are ignored."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 0.5
+      depends_on: ["1.5"]
+      branch: "feature/pinned-deployment/1.6-dependabot"
+      commit_message: "ci: Dependabot renews actions and base image monthly"
+      acceptance_criteria:
+        - "The test finds both ecosystems, the monthly interval, a group each and the ignore rule"
+        - "The runbook says how to finish a base-image pull request: .python-version for a new patch release, a new lock when the comparison fails"
+        - "No pip ecosystem is configured"
+      tdd:
+        red:
+          test_file: "tests/test_tooling_pins.py"
+          change: "A text-level test of .github/dependabot.yml; no YAML package is added."
+          command: "python -m unittest tests.test_tooling_pins -v"
+          expected_failure: "FileNotFoundError: .github/dependabot.yml"
+        green:
+          change: "The file and the runbook's paragraph on renewing the pins."
+          command: "python -m unittest tests.test_tooling_pins -v"
+        refactor:
+          change: "None expected."
+          command: "ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest tests.test_tooling_pins -v"
+        - "python -m unittest discover -s tests -t . -v"
+        - "python dev/tools/check_leaks.py"
+      allowed_files:
+        - ".github/dependabot.yml"
+        - "docs/silver-rebuild.md"
+        - "tests/test_tooling_pins.py"
+      forbidden_files:
+        - "src/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create:
+        - ".github/dependabot.yml"
+      files_to_modify:
+        - "docs/silver-rebuild.md"
+        - "tests/test_tooling_pins.py"
+
+    - id: "2.1"
+      title: "Runbook: switches, saved plans, rehearsal"
+      description: "The backfill and rollback sections turn the consumer off and on through consumer_enabled; every apply is of a saved plan; a section says how to rehearse in the image."
+      status: "done"
+      complexity: "low"
+      estimated_hours: 1.25
+      depends_on: ["1.6"]
+      branch: "feature/pinned-deployment/2.1-runbook"
+      commit_message: "docs(silver): switches through Terraform and a rehearsal in the image"
+      acceptance_criteria:
+        - "The runbook names no update-event-source-mapping, enable-rule, disable-rule or update-schedule"
+        - "Backfill: plan with -var consumer_enabled=false to a file, apply it, run, then plan without the argument and apply"
+        - "Rehearsing in the image: the image by digest, --memory 2g, landing mounted read-only, a SQLite catalog, --mode backfill, counts compared; the commands were run once on synthetic landing and the outcome is in the implementation note"
+        - "The implementation note exists"
+      tdd:
+        red:
+          test_file: "tests/test_deployment_pins.py"
+          change: "A test that the runbook holds none of the four commands."
+          command: "python -m unittest tests.test_deployment_pins -v"
+          expected_failure: "update-event-source-mapping is found"
+        green:
+          change: "The three sections and the note."
+          command: "python -m unittest tests.test_deployment_pins -v"
+        refactor:
+          change: "Later sections refer to one description of plan and apply instead of repeating it."
+          command: "ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest tests.test_deployment_pins -v"
+        - "python -m unittest discover -s tests -t . -v"
+        - "python dev/tools/check_leaks.py"
+      allowed_files:
+        - "dev/plans/implementations/FEATURE-019-pinned-deployment.md"
+        - "docs/silver-rebuild.md"
+        - "tests/test_deployment_pins.py"
+      forbidden_files:
+        - "src/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create:
+        - "dev/plans/implementations/FEATURE-019-pinned-deployment.md"
+      files_to_modify:
+        - "docs/silver-rebuild.md"
+        - "tests/test_deployment_pins.py"
+
+    - id: "2.2"
+      title: "Deploy by digest (operator)"
+      description: "Needs the owner's approval, at most $0.01. Starts from main after the pull request is merged and after the walk that FEATURE-016 task 4.4 measures has ended. The same apply as FEATURE-018 task 3.1."
+      status: "not_started"
+      complexity: "low"
+      estimated_hours: 1.0
+      depends_on: ["2.1"]
+      branch: "feature/pinned-deployment/2.2-deploy-by-digest"
+      commit_message: "docs(plans): FEATURE-019 deployed by digest"
+      acceptance_criteria:
+        - "The plan file was read before the apply: two new task-definition revisions and the consumer's environment, no IAM change"
+        - "The next Silver task ends with exit code 0 and its description shows the digest"
+        - "The note records date, outcome and rollback reference, no account value; the feature is complete"
+      tdd: null
+      validation_commands:
+        - "python dev/tools/check_leaks.py"
+        - "python dev/tools/validate_workflow.py"
+      allowed_files:
+        - "dev/plans/implementations/FEATURE-019-pinned-deployment.md"
+        - "dev/plans/FEATURE-019-pinned-deployment.md"
+        - "dev/plans/README.md"
+        - "dev/plans/technical/FEATURE-019-technical-plan.yaml"
+      forbidden_files:
+        - "src/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Set the previous image's digest and apply"
+      files_to_create: []
+      files_to_modify:
+        - "dev/plans/implementations/FEATURE-019-pinned-deployment.md"
+        - "dev/plans/FEATURE-019-pinned-deployment.md"
+        - "dev/plans/README.md"
+        - "dev/plans/technical/FEATURE-019-technical-plan.yaml"
+
+  git_workflow:
+    base_branch: "main"
+    integration_branch: "feature/pinned-deployment/integration"
+    task_branch_strategy: |
+      Create the integration branch from main and commit both plans, the review, the registry and
+      this file there first, in one docs commit. Each of tasks 1.1 to 2.1 starts from the
+      integration branch after its predecessor is merged into it; none runs in parallel. Task 2.2
+      starts from main after the final pull request is merged, with its own small one.
+    integration_strategy: |
+      Merge each verified task branch into the integration branch with --no-ff in the order 1.1 to
+      1.6, 2.1, never rewriting history, and run validation.final_commands there. The final pull
+      request goes from the integration branch to main after task 2.1.
+    commit_strategy: "One focused commit per task, using the task's commit_message"
+    commit_message_format: "<type>(<scope>): <description>"
+    allowed_commit_types: ["feat", "build", "ci", "test", "docs", "chore"]
+    push_policy: "Never push or open a PR without explicit user approval; the owner's hours for GitHub-visible activity apply"
+    final_pr_title: "build: pinned deployment"
+    final_pr_description: |
+      Implements FEATURE-019: actions, base image, packages and the Silver image are pinned by
+      content, Dependabot renews the first two, and the runbook turns every switch through
+      Terraform. No Silver row changes. See dev/reviews/REVIEW-FEATURE-019.md (approved).
+
+  notes:
+    - "Task tracking in this file, the feature plan and the registry row belongs to every task and is allowed beside its allowed_files."
+    - "Install Python 3.12.16 with pyenv before task 1.3 changes .python-version: pyenv refuses a version it does not have."
+    - "From the merge of task 1.5 a plan with the old tag is refused: set the deployed image's digest in the tfvars before any other apply, FEATURE-012 task 4.3 included."
+    - "Look up digests and commits on the day; the review's values prove the method only."
+    - "Tests use synthetic digests and read no network."

@@ -26,12 +26,12 @@ variable "region" {
 }
 
 variable "silver_image" {
-  description = "The Silver image to run, pinned to one commit: ghcr.io/<owner>/vlc-housing-oracle-silver:<sha>. A new image runs only after it is set here and applied."
+  description = "The Silver image to run, pinned by content: ghcr.io/<owner>/vlc-housing-oracle-silver@sha256:<digest>, copied from the summary of the image workflow's run. A new image runs only after it is set here and applied."
   type        = string
 
   validation {
-    condition     = can(regex("^ghcr\\.io/[a-z0-9._-]+/vlc-housing-oracle-silver(:[0-9a-f]{7,40}|@sha256:[0-9a-f]{64})$", var.silver_image))
-    error_message = "silver_image must name the Silver image by commit SHA or digest, never latest."
+    condition     = can(regex("^ghcr\\.io/[a-z0-9._-]+/vlc-housing-oracle-silver@sha256:[0-9a-f]{64}$", var.silver_image))
+    error_message = "silver_image must name the Silver image by digest (...-silver@sha256:<64 hex digits>), never by a tag, which can be moved."
   }
 }
 

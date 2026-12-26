@@ -16,6 +16,7 @@ Desktop.ini
 
 # Local AI/chat exports
 /conversation.txt
+/handoff/
 
 # Python bytecode and caches
 __pycache__/

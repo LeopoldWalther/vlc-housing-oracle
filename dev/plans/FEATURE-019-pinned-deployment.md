@@ -1,7 +1,7 @@
-# FEATURE-019 — Pinned deployment: one commit, one digest, one reviewed plan
+# FEATURE-019 — Pinned deployment: every input by content, every switch a variable
 
-**Status:** 🔵 Planned · **Effort:** M (~9h) · **Priority:** Medium
-**Branch root:** `feature/pinned-deployment` · **Created:** 2026-11-22 · **Updated:** 2026-11-22
+**Status:** 🟡 In progress · **Effort:** M (~6h) · **Priority:** Medium
+**Branch root:** `feature/pinned-deployment` · **Created:** 2026-11-22 · **Updated:** 2026-12-26
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-019.md`).
 > Implemented by `implementer` from `dev/plans/technical/FEATURE-019-technical-plan.yaml`.
@@ -9,9 +9,9 @@
 ## Objective
 
 What runs in AWS is identified by content, not by a name that can be moved: the image by digest,
-the build's actions by commit, the base image and every Python package by exact version. A
-deployment is a reviewed plan made from a clean commit of `main`, and every switch the runbook
-turns is a Terraform variable. The feature costs nothing a month.
+the build's actions by commit, the base image and every Python package by exact version. Every
+switch the runbook turns is a Terraform variable, and a backfill is rehearsed in the image it will
+run in. The feature costs nothing a month.
 
 ## Context
 
@@ -34,9 +34,9 @@ turns is a Terraform variable. The feature costs nothing a month.
         queue consumer's zip is built at plan time from the file in the working tree
         (`infra/silver/queue.tf:53`). CI validates offline only (`.github/workflows/ci.yml:72`).
 - **Problem:** a tag, a major version and a floating base image let the deployed bytes change
-    under an unchanged configuration. An apply uploads whatever `consumer.py` the checkout
-    holds, committed or not, and nothing records which commit that was. The backfill procedure
-    turns a Terraform-managed attribute by CLI, so an apply in between turns it back.
+    under an unchanged configuration. The backfill procedure turns a Terraform-managed attribute
+    by CLI, so an apply in between turns it back. That an apply uploads whatever `consumer.py`
+    the checkout holds is FEATURE-028's problem.
 - **Corrections to the review, checked in the code:**
     - Four third-party actions are pinned to a major tag, not three (`image.yml:32`, `:40`,
         `:47`, `ci.yml:68`); with GitHub's own two there are eight `uses:` lines.
@@ -57,57 +57,52 @@ turns is a Terraform variable. The feature costs nothing a month.
 ## Scope
 
 - **In scope:** digest-only image reference; actions by commit SHA; base image by digest; a lock
-    of transitive versions; `handoff/` ignored; a guard that plans only from a clean commit of
-    `main` and records that commit; the backfill switch as a variable; a local rehearsal in the
-    image about to be deployed; the runbook and the architecture page.
-- **Out of scope:** an apply from CI, a second environment, hashes in the lock (all three in
-    Open questions); a scheduled drift check, which needs a credential in CI; a push job that
-    alone holds `packages: write` (`image.yml:16`; fork pull requests get a read-only token, and
-    after task 1.2 the code that sees the token is fixed); generic leak-guard rules; alarms for a
-    switch left off (FEATURE-016); the acquisition repository's half of A5 (planned there).
+    of transitive versions; Dependabot for actions and base image; `handoff/` ignored; the
+    backfill switch as a variable; a local rehearsal in the image about to be deployed; the
+    runbook.
+- **Out of scope:** who applies and from which commit (FEATURE-028); a second environment and
+    hashes in the lock (decided against, see below); a push job that alone holds
+    `packages: write` (`image.yml:16`; fork pull requests get a read-only token, and after task
+    1.2 the code that sees the token is fixed); generic leak-guard rules; alarms for a switch
+    left off (FEATURE-016); the acquisition repository's half of A5 (planned there).
 - **Users / consumers:** the operator who deploys; readers of the public repository.
 
 ## Dependencies
 
-- **Needs:** nothing.
-- **Unblocks:** FEATURE-021 — its move to landing v4 is a new image plus a backfill, the first
-    change that is rehearsed and deployed this way. FEATURE-012 task 4.3 — the labeller's first
-    deployment names the image by digest.
+- **Needs:** nothing for Phase 1 and task 2.1. Task 2.2 needs the weekly walk that FEATURE-016 task
+    4.4 measures to have ended, and is the same apply as FEATURE-018 task 3.1.
+- **Unblocks:** FEATURE-028 (the workflow is told a digest and pins its own actions);
+    FEATURE-021 — its move to landing v4 is a new image plus a backfill, the first change that is
+    rehearsed this way.
 
 ## Open assumptions
 
-- **Assumption:** Fargate pulls the public image by the digest the build reports, which names a
-    manifest index. — **Evidence:** unvalidated; the variable accepts the digest form but the
-    runbook never used it. — **If wrong:** the task fails to start, the failure mail follows, no
-    table is touched; task 1.6 then sets the platform manifest's digest.
-- **Assumption:** `pip freeze` inside the pinned base image is a complete lock for linux/arm64,
-    the platform that runs. — **Evidence:** local pip is 25.0.1, which has no lock command, so
-    freeze plus `-c` is what the present tooling offers. — **If wrong:** the build step of task
-    1.4 fails on the first difference between the lock and what was installed.
-- **Assumption:** the image runs a backfill on a laptop against a SQLite catalog. —
-    **Evidence:** same CLI as entry point (`Dockerfile:35`), SQLite extra installed
-    (`requirements.txt:5`), catalog set by environment variables (`docs/silver-rebuild.md:87`);
-    not run in a container yet. — **If wrong:** task 2.3 finds out on synthetic landing before
-    the runbook says so; the fallback is the virtualenv run.
+- **Assumption:** Fargate pulls the public image by its index digest. — **Evidence:** the commit
+    tag the task runs today already resolves to an image index, and Docker pulls the published
+    image by that digest (review, 2026-12-25); not yet run on Fargate. — **If wrong:** the task
+    fails to start, the failure mail follows, no table is touched; the platform manifest's digest
+    or the previous image restores it.
+
+Settled by the review of 2026-12-25: `pip freeze` in the pinned base image is a complete lock
+(43 packages, the same on arm64 and amd64), and the image runs a backfill of synthetic landing
+against a SQLite catalog with 2 GB of memory.
 
 ## Design
 
-- **Primary approach:** pin by content and let tests keep the pins. Phase 1 changes
-    configuration only. Phase 2 adds one command and one variable.
+- **Primary approach:** pin by content and let tests keep the pins. No production code changes.
     - **Image.** The validation accepts `...-silver@sha256:<64 hex>` only. The workflow stops
         pushing `latest`, which nothing reads, and writes commit and digest to the job summary
         for the operator to copy. The commit tag stays for looking an image up.
-    - **Build inputs.** Actions by commit, the base image by digest. `constraints.txt` is the
-        output of `pip freeze` in that base image after installing `requirements.txt`; the
+    - **Build inputs.** Actions by commit, the base image by digest. The base image keeps the
+        Python that production runs today, 3.12.16, so `.python-version` rises to it: pinning the
+        image to 3.12.12 would take four patch releases out of production. `constraints.txt` is
+        the output of `pip freeze` in that base image after installing `requirements.txt`; the
         Dockerfile and CI install with `-c constraints.txt`, and the image build compares
         `pip freeze` with the file, so a bumped package without a new lock fails its pull request.
-    - **Deployment.** `dev/tools/plan_deployment.py` refuses a working tree with any change or
-        untracked file and a `HEAD` that `origin/main` does not contain, then runs
-        `terraform -chdir=infra/silver plan -out=tfplan -var source_commit=<HEAD>` with the
-        operator's further arguments. The operator reads the plan and applies that file, which
-        carries its configuration and variables. `source_commit` has no default and becomes the
-        consumer's description: each plan shows which commit the zip and the configuration come
-        from, and the console answers it later.
+    - **Renewal.** Dependabot opens one grouped pull request a month for the actions and one for
+        the base image, never for a new minor or major Python. A new patch release turns red until
+        `.python-version` names it too, which the runbook says. Python packages stay by hand,
+        because the lock is regenerated in the image.
     - **Switches.** The backfill is planned with `-var consumer_enabled=false`; the plan after
         it, without the argument, turns the consumer on again. No file edit can be forgotten.
     - **Rehearsal.** Before a backfill or an image with a rule change is applied, the operator
@@ -115,96 +110,86 @@ turns is a Terraform variable. The feature costs nothing a month.
         task's 2 GB as memory limit, `--mode backfill`, and compares counts with the current
         tables. It is the equality check, moved in front of the deployment.
 - **Boundaries and data flow:** unchanged. No rule, table or contract is touched.
-- **Contracts and invariants:** `silver_image` is a digest; `source_commit` is 40 hex digits.
-    No `transformation_version` changes and no backfill is needed: nothing a rule writes changes.
-- **OOP / SOLID:** none; one function, with git and Terraform passed in as a callable so the
-    test fakes them, as `check_leaks.main` takes its file list.
+- **Contracts and invariants:** `silver_image` is a digest. No `transformation_version` changes
+    and no backfill is needed: nothing a rule writes changes.
+- **OOP / SOLID:** none; there is no new code beside tests.
 - **Patterns:** None.
 - **Deliberately rejected complexity:** `terraform test` with a mocked provider (a new harness
-    for two patterns a Python test can read from `variables.tf`); a lock tool; a Lambda zip
-    published by CI; a wrapper around `apply`; commit tags on every resource (noisy plans).
+    for one pattern a Python test can read from `variables.tf`); a lock tool and hashes.
 
 ## Approach
 
 ### Phase 1 — Pins (ships on its own)
 
-- [ ] **1.1 `handoff/` is ignored.** RED: `tests/test_tooling_pins.py` asserts that
+- [x] **1.1 `handoff/` is ignored.** RED: `tests/test_tooling_pins.py` asserts that
     `git check-ignore -q handoff/probe` exits 0; it exits 1 today. GREEN: `/handoff/` in
     `.gitignore`. The leak guard then stops reading the directory, which is correct: it can no
     longer be staged by accident.
-- [ ] **1.2 Actions by commit.** RED (same module, as 1.3 and 1.4): every `uses:` in `ci.yml`
+- [x] **1.2 Actions by commit.** RED (same module, as 1.3 and 1.4): every `uses:` in `ci.yml`
     and `image.yml` ends in `@<40 hex>`; all eight fail today. GREEN: the commit each current
     tag points to, with the release as a trailing comment.
-- [ ] **1.3 Base image by digest.** RED: the `FROM` line is `python:<version>-slim@sha256:<64
-    hex>` with the version of `.python-version`; today it has neither. GREEN: the index digest
-    of that tag, read from the registry.
-- [ ] **1.4 Lock of transitive versions.** RED: `constraints.txt` exists, every line is
+- [x] **1.3 Base image by digest.** RED: the `FROM` line is `python:<version>-slim@sha256:<64
+    hex>` with the version of `.python-version`; today it has neither. GREEN: `.python-version`
+    becomes 3.12.16, the version production runs, and the `FROM` line names the index digest of
+    that tag, read from the registry. A developer installs 3.12.16 before pulling this change.
+- [x] **1.4 Lock of transitive versions.** RED: `constraints.txt` exists, every line is
     `name==version`, the four pins of `requirements.txt` appear with the same version, and the
     Dockerfile and `ci.yml` install with `-c constraints.txt`; the file is missing today.
     GREEN: generate it in the base image of 1.3, allow it in `.dockerignore`, add the `-c`
     argument twice, and add the build step that compares `pip freeze` with the file. Validation:
     `docker build .` passes, and fails after one line of the lock is removed.
-- [ ] **1.5 The image by digest only.** RED: `tests/test_deployment_pins.py` reads the
+- [x] **1.5 The image by digest only.** RED: `tests/test_deployment_pins.py` reads the
     validation pattern of `silver_image` from `variables.tf` and asserts that it accepts a
     digest reference and refuses a 40-digit tag and `latest`; the tag is accepted today. A
     second assertion: `image.yml` pushes no `latest` and writes the digest to the job summary.
     GREEN: the pattern, the variable's description, the workflow's tags, summary step and header
-    comment; the runbook's image bullet and settings row (`docs/silver-rebuild.md:679`, `:692`)
-    say digest and how to look one up for a commit already built. `terraform validate` passes.
-- [ ] **1.6 Deploy by digest (operator, needs the owner's approval, at most $0.01).** After the
-    merge, copy the reference from the image run's summary into the git-ignored tfvars, plan to
-    a file, read it (two task definitions, the consumer's environment, the labeller's target),
-    apply. Validation: the next Silver task stops with exit code 0 and its description shows
-    the digest. Roll back by setting the previous image's digest.
+    comment; the runbook's image bullet and settings row ("Running in AWS",
+    "Settings") say digest and how to look one up for a commit already built. `terraform validate` passes.
+- [x] **1.6 Dependabot.** RED (`tests/test_tooling_pins.py`): `.github/dependabot.yml` names the
+    ecosystems `github-actions` and `docker`, both monthly and grouped, and ignores minor and
+    major updates of `python`; the file is missing today. GREEN: the file, and a paragraph in the
+    runbook on renewing the pins: a patch release needs `.python-version`, and a new lock if the
+    comparison fails, in the same pull request.
 
-### Phase 2 — Deployment from a commit (after the owner's answer to the first question)
+### Phase 2 — Switches, rehearsal and the first deployment by digest
 
-- [ ] **2.1 `source_commit`.** RED: `tests/test_deployment_pins.py` asserts that `variables.tf`
-    declares `source_commit` without a default, that its pattern accepts 40 hex digits and
-    refuses a short SHA, and that the consumer's `description` in `queue.tf` contains it; none
-    exists today. GREEN: the variable and the attribute. `terraform validate` passes.
-- [ ] **2.2 `plan_deployment.py`.** RED: `tests/test_plan_deployment.py` with a fake runner:
-    a non-empty `git status --porcelain` exits 2 and names the first path; a `HEAD` outside
-    `origin/main` exits 2 and names the commit; a clean commit of `main` runs exactly the
-    Terraform command above with the extra arguments appended and returns its exit code; in the
-    two refusals Terraform is never called. The module does not exist today. GREEN: the command.
-- [ ] **2.3 Runbook and architecture page.** RED: `tests/test_deployment_pins.py` asserts that
+- [x] **2.1 Runbook.** RED: `tests/test_deployment_pins.py` asserts that
     `docs/silver-rebuild.md` names no `update-event-source-mapping`, `disable-rule`,
-    `enable-rule` or `update-schedule`; the first is there today. GREEN: a section "Deploying"
-    (fetch, the command, read the plan, apply the file) that every later "apply" refers to; the
-    backfill and rollback sections use `-var consumer_enabled=false`; a section "Rehearsing in
-    the image", written after running it once on synthetic landing. `docs/architecture.html`
-    (lines 1174, 1222) keeps "manual" and "one environment" and adds what bounds them. Leak
-    guard and workflow validator pass.
-- [ ] **2.4 First deployment through the command (operator, needs the owner's approval, at
-    most $0.01).** Plan with the command, check that the only change is the consumer's
-    description, apply. Validation: the function's description shows the commit of `main`.
+    `enable-rule` or `update-schedule`; the first is there today. GREEN: the backfill and rollback
+    sections plan with `-var consumer_enabled=false` to a file and apply that file; every apply in
+    the runbook is of a saved plan; a section "Rehearsing in the image", written after running it
+    once on synthetic landing.
+- [ ] **2.2 Deploy by digest (operator, needs the owner's approval, at most $0.01).** Not before
+    the walk of FEATURE-016 task 4.4 has ended; one apply together with FEATURE-018 task 3.1.
+    Copy the reference from the image run's summary into the git-ignored tfvars, plan to a file,
+    read it (two task definitions, the consumer's environment), apply. Validation: the next Silver
+    task stops with exit code 0 and its description shows the digest. Roll back by setting the
+    previous image's digest.
 
 ## Files
 
 - **Create:** `constraints.txt` — exact versions of everything `requirements.txt` installs;
-    `dev/tools/plan_deployment.py` — the guard in front of `terraform plan`.
-- **Change:** `.gitignore`, `.dockerignore`, `Dockerfile`, `.github/workflows/ci.yml`,
-    `.github/workflows/image.yml` — the pins of Phase 1; `infra/silver/variables.tf`,
-    `infra/silver/queue.tf` — digest-only pattern, `source_commit`, the consumer's description;
-    `docs/silver-rebuild.md`, `docs/architecture.html` — deployment, switches, rehearsal.
-- **Tests:** `tests/test_tooling_pins.py` (build inputs, ignore rule),
-    `tests/test_deployment_pins.py` (Terraform patterns, workflow tags, runbook),
-    `tests/test_plan_deployment.py` (the guard).
+    `.github/dependabot.yml` — who renews the pins.
+- **Change:** `.gitignore`, `.dockerignore`, `.python-version`, `Dockerfile`,
+    `.github/workflows/ci.yml`, `.github/workflows/image.yml` — the pins;
+    `infra/silver/variables.tf` — digest-only pattern; `docs/silver-rebuild.md` — image, switches,
+    rehearsal, renewal.
+- **Tests:** `tests/test_tooling_pins.py` (build inputs, ignore rule, Dependabot),
+    `tests/test_deployment_pins.py` (Terraform pattern, workflow tags, runbook).
 
 ## Test strategy
 
-- **Unit:** text-level pins in the style of `tests/test_tooling_pins.py`; the two patterns are
-    read from `variables.tf` and applied to accepted and refused examples; the guard's three
-    outcomes with git and Terraform faked. Synthetic strings only, no real digest.
+- **Unit:** text-level pins in the style of `tests/test_tooling_pins.py`; the pattern is
+    read from `variables.tf` and applied to accepted and refused examples. Synthetic strings
+    only, no real digest.
 - **Integration:** `docker build .` in the image workflow on every pull request, which now also
     proves the lock complete.
-- **Retries / idempotency / evolution:** a second plan from the same commit shows no change.
+- **Retries / idempotency / evolution:** a second plan with the same digest shows no change.
 - **Configured quality checks:** `python -m unittest discover -s tests -t . -v`,
     `ruff check src tests dev`, `ruff format --check src tests dev`,
     `python dev/tools/check_leaks.py`, `python dev/tools/validate_workflow.py`,
     `terraform -chdir=infra/silver fmt -check` and `validate`.
-- **Manual:** tasks 1.6 and 2.4; one rehearsal on synthetic landing in task 2.3.
+- **Manual:** task 2.2; one rehearsal on synthetic landing in task 2.1.
 
 ## Operational and compliance impact
 
@@ -212,38 +197,26 @@ turns is a Terraform variable. The feature costs nothing a month.
 - **Privacy / security:** the image's supply chain is fixed by content, and the token that may
     publish packages is seen only by pinned code. `handoff/` cannot be staged by accident. No
     credential enters the repository.
-- **Observability:** the task description shows the image digest, the consumer's description
-    the deployed commit. Drift is seen at the next plan, not before.
+- **Observability:** the task description shows the image digest. Drift is seen at the next
+    plan, not before.
 - **Failure and recovery:** a wrong digest fails at task start and touches no table; the
-    previous digest restores it. A refused plan changes nothing.
-- **Migration / compatibility:** the operator's tfvars move from tag to digest once (task 1.6);
-    until then a plan is refused with the validation's message.
+    previous digest restores it.
+- **Migration / compatibility:** the operator's tfvars move from tag to digest once (task 2.2);
+    from the merge of task 1.5 until then a plan is refused with the validation's message, so
+    another apply in between sets the digest of the deployed image first.
 
 ## Estimated monthly cloud cost
 
-$0/month — no resource is added; two task definitions get a new revision and one Lambda a
-description. For comparison, the options this plan does not take:
-
-| Option | Pricing basis | Assumption | Est. / month |
-|---|---|---|---|
-| Guard, plan file, local rehearsal (recommended) | — | laptop | $0.00 |
-| Apply from CI through OIDC | OIDC provider and role are free | Actions minutes free | $0.00 |
-| Rehearsal namespace in the same account | Fargate ≈ $0.05 per task-hour with its address | a 4-minute backfill, one copy of Silver per run | < $0.01 idle, ≈ $0.01 per run |
-| Second instance of `infra/silver` | three alarms, two custom metrics, Fargate | off: nothing; mirroring every commit: today's bill again | $0.00 to ≈ $1.40 |
-| **Total (this plan)** | | | **$0.00/month** |
-
-- **Cost drivers & cheaper alternatives:** none; the recommended design is the cheapest. Money
-    does not separate the options (basis: `docs/silver-rebuild.md:782`, the 4 min 6 s backfill
-    in `dev/plans/implementations/FEATURE-011-listing-location.md`); work and risk do.
-- **External / non-AWS costs:** none; the registry is free for a public image.
-- **Budget check:** yes.
+$0/month — no resources added or changed; two task definitions get a new revision. Rehearsing in a
+second namespace of the account would cost under $0.01 a month, a second instance of the stack up
+to about $1.40. The registry is free for a public image.
 
 ## Success criteria
 
 - [ ] Both task definitions name the image by digest, and a tag is refused by validation.
 - [ ] No `uses:` line, base image or installed package can change without a commit, and
     `git status` no longer lists `handoff/`.
-- [ ] The consumer's description names the commit of `main` it was deployed from.
+- [ ] Dependabot is configured for the actions and the base image, monthly and grouped.
 - [ ] The runbook turns no Terraform-managed attribute by CLI and applies only saved plans.
 - [ ] Every behavior was implemented test-first and focused plus affected suites pass
 - [ ] Configured lint, format, Terraform, leak-guard and workflow checks pass
@@ -251,31 +224,11 @@ description. For comparison, the options this plan does not take:
 
 ## Open questions & risks
 
-- **Question — how to deploy.** Recommended: the guard, a saved plan and variables for switches
-    (Phase 2): it removes the verified risks at $0 and keeps the repository free of credentials.
-    Alternatives: (a) apply from CI through OIDC. Here the plan output would put account and
-    bucket names into public logs, so it would live in the acquisition repository, with a
-    standing role that may write IAM; it adds an approval gate and a scheduled drift check,
-    which few deployments by one person do not need yet. (b) No command, only a runbook rule to
-    deploy from a detached worktree: two hours less, checked by nobody. Owner: user.
-- **Question — where to rehearse.** Recommended: locally in the image (task 2.3). The one
-    destructive step is a backfill; it can be rerun, earlier snapshots stay
-    (`docs/silver-rebuild.md:854`), and IAM or trigger mistakes fail loudly without touching
-    data. Alternatives: (a) a second Glue database and prefix in the same account with a
-    `--namespace` argument: about four more hours, under $0.01 a month. It adds Glue, S3 and the
-    task's real memory, not the trigger chain, and would be enough; best decided with
-    FEATURE-020, which a rehearsed rollback needs anyway. (b) A second instance of the stack:
-    every literal name becomes a variable in Terraform and code, for $0.00 to about $1.40 a
-    month; not justified at this size. Owner: user.
-- **Question — who renews the pins.** Recommended: a Dependabot configuration for
-    `github-actions` and `docker`, grouped and monthly, as one more task of Phase 1; Python stays
-    by hand because the lock is regenerated in the image. Without it the base image gets no
-    patches until someone renews the digest. Owner: user.
-- **Question — hashes in the lock.** Recommended: no. A published file of a version cannot be
-    replaced on the package index, so versions give the reproducibility; hashes would add
-    protection against a tampered index at the price of a lock tool. Owner: user.
-- **Risk:** the guard is bypassed by a plain `terraform plan`. — *Mitigation:* `source_commit`
-    has no default, so the plain command stops and asks; the runbook names one command.
+Decided by the owner on 2026-12-25: apply from CI, planned as FEATURE-028; rehearse locally in the
+image; Dependabot renews the pins; no hashes in the lock.
+
+- **Risk:** a rehearsal on a laptop does not show the memory a backfill of the real landing needs on
+    Fargate. — *Mitigation:* compare with `peak_rss_mib` in the run line of the last backfill.
 
 ## Progress log
 
@@ -285,3 +238,8 @@ description. For comparison, the options this plan does not take:
     consumer starts the labeller and names its task definition in its environment
     (`LABELLER_TASK_DEFINITION`, empty while the labeller is disabled). Read the labeller's
     definition there, not from a target.
+- **2026-12-25** — Revised after the review (H1, M1 to M3, L1): the deployment from a commit moved to
+    FEATURE-028, because the owner chose to apply from CI; the base image keeps Python 3.12.16;
+    Dependabot became task 1.6; the first deployment by digest waits for FEATURE-016 task 4.4.
+- **2026-12-26** — Phase 1 and task 2.1 implemented. Task 2.2, the first deployment by digest, is
+    open.
