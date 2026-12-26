@@ -16,8 +16,11 @@ ENV PYTHONUNBUFFERED=1 \
 WORKDIR /app
 
 # Dependencies first, so a code change does not re-resolve them.
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+# constraints.txt locks what they pull in; a package it does not name, or names in another version,
+# fails the build here.
+COPY requirements.txt constraints.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt \
+    && pip freeze | diff constraints.txt -
 
 RUN useradd --create-home --uid 10001 silver
 
