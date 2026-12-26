@@ -17,6 +17,7 @@ CONSTRAINTS = REPO_ROOT / "constraints.txt"
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 WORKFLOW = WORKFLOWS / "ci.yml"
 DOCKERFILE = REPO_ROOT / "Dockerfile"
+DEPENDABOT = REPO_ROOT / ".github" / "dependabot.yml"
 PYTHON_VERSION = REPO_ROOT / ".python-version"
 
 
@@ -141,6 +142,31 @@ class TestPackageLock(unittest.TestCase):
 
     def test_the_image_build_compares_what_it_installed_with_the_lock(self) -> None:
         self.assertIn("pip freeze | diff constraints.txt -", DOCKERFILE.read_text(encoding="utf-8"))
+
+
+class TestDependabot(unittest.TestCase):
+    """Read as text: the project has no YAML package, and one file does not justify one."""
+
+    def setUp(self) -> None:
+        text = DEPENDABOT.read_text(encoding="utf-8")
+        entries = re.split(r"^  - package-ecosystem: ", text, flags=re.M)[1:]
+        self.entries = {entry.split("\n", 1)[0].strip(): entry for entry in entries}
+
+    def test_it_renews_the_actions_and_the_base_image_only(self) -> None:
+        # Python packages stay by hand: their lock is generated in the image.
+        self.assertEqual({"github-actions", "docker"}, set(self.entries))
+
+    def test_each_ecosystem_gets_one_grouped_pull_request_a_month(self) -> None:
+        for ecosystem, entry in self.entries.items():
+            with self.subTest(ecosystem=ecosystem):
+                self.assertRegex(entry, r"interval: monthly\b")
+                self.assertRegex(entry, r'groups:\n      [\w-]+:\n        patterns: \["\*"\]')
+
+    def test_a_new_minor_or_major_python_is_never_proposed(self) -> None:
+        self.assertIn("dependency-name: python\n", self.entries["docker"])
+        for update in ("version-update:semver-major", "version-update:semver-minor"):
+            with self.subTest(update=update):
+                self.assertIn(update, self.entries["docker"])
 
 
 class TestIgnoredDirectories(unittest.TestCase):

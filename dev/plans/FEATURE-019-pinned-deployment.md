@@ -145,7 +145,7 @@ against a SQLite catalog with 2 GB of memory.
     GREEN: the pattern, the variable's description, the workflow's tags, summary step and header
     comment; the runbook's image bullet and settings row ("Running in AWS",
     "Settings") say digest and how to look one up for a commit already built. `terraform validate` passes.
-- [ ] **1.6 Dependabot.** RED (`tests/test_tooling_pins.py`): `.github/dependabot.yml` names the
+- [x] **1.6 Dependabot.** RED (`tests/test_tooling_pins.py`): `.github/dependabot.yml` names the
     ecosystems `github-actions` and `docker`, both monthly and grouped, and ignores minor and
     major updates of `python`; the file is missing today. GREEN: the file, and a paragraph in the
     runbook on renewing the pins: a patch release needs `.python-version`, and a new lock if the

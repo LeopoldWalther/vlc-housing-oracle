@@ -1,0 +1,24 @@
+# Renews what is pinned by content: the workflows' actions and the image's base image, one grouped
+# pull request each a month. Python packages are not listed: constraints.txt is generated in the
+# image. How to finish a base-image pull request: "Renewing the pins" in docs/silver-rebuild.md.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      base-image:
+        patterns: ["*"]
+    ignore:
+      # A new Python line is a decision with a test run of its own, not a renewal.
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
