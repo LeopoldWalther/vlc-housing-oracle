@@ -125,7 +125,7 @@ against a SQLite catalog with 2 GB of memory.
     `git check-ignore -q handoff/probe` exits 0; it exits 1 today. GREEN: `/handoff/` in
     `.gitignore`. The leak guard then stops reading the directory, which is correct: it can no
     longer be staged by accident.
-- [ ] **1.2 Actions by commit.** RED (same module, as 1.3 and 1.4): every `uses:` in `ci.yml`
+- [x] **1.2 Actions by commit.** RED (same module, as 1.3 and 1.4): every `uses:` in `ci.yml`
     and `image.yml` ends in `@<40 hex>`; all eight fail today. GREEN: the commit each current
     tag points to, with the release as a trailing comment.
 - [ ] **1.3 Base image by digest.** RED: the `FROM` line is `python:<version>-slim@sha256:<64

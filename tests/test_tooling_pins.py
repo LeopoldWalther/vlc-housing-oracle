@@ -12,13 +12,25 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REQUIREMENTS_DEV = REPO_ROOT / "requirements-dev.txt"
-WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+WORKFLOWS = REPO_ROOT / ".github" / "workflows"
+WORKFLOW = WORKFLOWS / "ci.yml"
 
 
 def pinned_ruff_version(text: str) -> str | None:
     """Return the exact ruff version pinned anywhere in ``text``, or None."""
     match = re.search(r"ruff==([0-9]+\.[0-9]+\.[0-9]+)", text)
     return match.group(1) if match else None
+
+
+def used_actions() -> list[tuple[str, str]]:
+    """Return (workflow file name, reference with its comment) for every ``uses:`` line."""
+    return [
+        (path.name, reference)
+        for path in sorted(WORKFLOWS.glob("*.y*ml"))
+        for reference in re.findall(
+            r"^\s*(?:-\s+)?uses:\s*(.+?)\s*$", path.read_text(encoding="utf-8"), re.M
+        )
+    ]
 
 
 class TestToolingPins(unittest.TestCase):
@@ -72,6 +84,15 @@ class TestToolingPins(unittest.TestCase):
         for runner in runners:
             with self.subTest(runner=runner):
                 self.assertNotIn("latest", runner, "pin the runner image, e.g. ubuntu-24.04")
+
+    def test_every_action_is_named_by_commit(self) -> None:
+        # A tag can be moved to other code; the commit cannot. The comment names the release.
+        actions = used_actions()
+
+        self.assertTrue(actions, "the workflows use no action")
+        for workflow, reference in actions:
+            with self.subTest(workflow=workflow, reference=reference):
+                self.assertRegex(reference, r"^[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
 
 
 class TestIgnoredDirectories(unittest.TestCase):
