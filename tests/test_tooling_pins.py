@@ -11,7 +11,9 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+REQUIREMENTS = REPO_ROOT / "requirements.txt"
 REQUIREMENTS_DEV = REPO_ROOT / "requirements-dev.txt"
+CONSTRAINTS = REPO_ROOT / "constraints.txt"
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 WORKFLOW = WORKFLOWS / "ci.yml"
 DOCKERFILE = REPO_ROOT / "Dockerfile"
@@ -102,6 +104,43 @@ class TestToolingPins(unittest.TestCase):
 
         self.assertEqual(1, len(bases), "the Dockerfile builds from one base image")
         self.assertRegex(bases[0], rf"^python:{re.escape(version)}-slim@sha256:[0-9a-f]{{64}}$")
+
+
+class TestPackageLock(unittest.TestCase):
+    """``constraints.txt`` is ``pip freeze`` of the image; the image build compares the two."""
+
+    def test_every_line_pins_one_package_exactly(self) -> None:
+        lines = CONSTRAINTS.read_text(encoding="utf-8").splitlines()
+
+        self.assertTrue(lines, "constraints.txt is empty")
+        for line in lines:
+            with self.subTest(line=line):
+                self.assertRegex(line, r"^[A-Za-z0-9._-]+==[A-Za-z0-9.+!]+$")
+
+    def test_the_lock_agrees_with_the_direct_requirements(self) -> None:
+        locked = CONSTRAINTS.read_text(encoding="utf-8").splitlines()
+        direct = [
+            re.sub(r"\[.*?\]", "", line)
+            for line in REQUIREMENTS.read_text(encoding="utf-8").splitlines()
+            if line and not line.startswith("#")
+        ]
+
+        self.assertTrue(direct, "requirements.txt names no package")
+        for requirement in direct:
+            with self.subTest(requirement=requirement):
+                self.assertIn(requirement, locked)
+
+    def test_the_image_and_ci_install_under_the_lock(self) -> None:
+        for path in (DOCKERFILE, WORKFLOW):
+            installs = re.findall(r"pip install .*", path.read_text(encoding="utf-8"))
+
+            self.assertTrue(installs, f"{path.name} installs nothing")
+            for install in installs:
+                with self.subTest(file=path.name, install=install):
+                    self.assertIn("-c constraints.txt", install)
+
+    def test_the_image_build_compares_what_it_installed_with_the_lock(self) -> None:
+        self.assertIn("pip freeze | diff constraints.txt -", DOCKERFILE.read_text(encoding="utf-8"))
 
 
 class TestIgnoredDirectories(unittest.TestCase):

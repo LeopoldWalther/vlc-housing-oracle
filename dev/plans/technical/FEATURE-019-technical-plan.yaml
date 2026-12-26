@@ -169,7 +169,7 @@ technical_plan:
     - id: "1.4"
       title: "Lock of transitive versions"
       description: "constraints.txt is the output of pip freeze in the base image of 1.3 after installing requirements.txt. Dockerfile and ci.yml install with -c; the image build runs pip freeze and compares it with the file."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 1.0
       depends_on: ["1.3"]

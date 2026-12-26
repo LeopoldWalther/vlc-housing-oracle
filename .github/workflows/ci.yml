@@ -30,7 +30,7 @@ jobs:
           cache: pip
 
       - name: Install dependencies
-        run: pip install -r requirements.txt -r requirements-dev.txt
+        run: pip install -r requirements.txt -r requirements-dev.txt -c constraints.txt
 
       # The location rule and the reference converter need it; nothing installs it at run time.
       - name: Install the DuckDB spatial extension

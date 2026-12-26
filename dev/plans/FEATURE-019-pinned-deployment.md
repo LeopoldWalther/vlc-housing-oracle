@@ -132,7 +132,7 @@ against a SQLite catalog with 2 GB of memory.
     hex>` with the version of `.python-version`; today it has neither. GREEN: `.python-version`
     becomes 3.12.16, the version production runs, and the `FROM` line names the index digest of
     that tag, read from the registry. A developer installs 3.12.16 before pulling this change.
-- [ ] **1.4 Lock of transitive versions.** RED: `constraints.txt` exists, every line is
+- [x] **1.4 Lock of transitive versions.** RED: `constraints.txt` exists, every line is
     `name==version`, the four pins of `requirements.txt` appear with the same version, and the
     Dockerfile and `ci.yml` install with `-c constraints.txt`; the file is missing today.
     GREEN: generate it in the base image of 1.3, allow it in `.dockerignore`, add the `-c`
