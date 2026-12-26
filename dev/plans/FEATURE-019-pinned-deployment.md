@@ -138,7 +138,7 @@ against a SQLite catalog with 2 GB of memory.
     GREEN: generate it in the base image of 1.3, allow it in `.dockerignore`, add the `-c`
     argument twice, and add the build step that compares `pip freeze` with the file. Validation:
     `docker build .` passes, and fails after one line of the lock is removed.
-- [ ] **1.5 The image by digest only.** RED: `tests/test_deployment_pins.py` reads the
+- [x] **1.5 The image by digest only.** RED: `tests/test_deployment_pins.py` reads the
     validation pattern of `silver_image` from `variables.tf` and asserts that it accepts a
     digest reference and refuses a 40-digit tag and `latest`; the tag is accepted today. A
     second assertion: `image.yml` pushes no `latest` and writes the digest to the job summary.

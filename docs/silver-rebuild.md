@@ -768,8 +768,11 @@ daily 05:30 UTC Scheduler ─┘          │
     consumer passes the definition's tags on to every task it starts, Silver's and the
     labeller's, so the platform budget counts the tasks.
 - **Image.** GitHub Actions builds the image on every push to `main` and publishes
-    `ghcr.io/<owner>/vlc-housing-oracle-silver:<sha>`. A new image runs only after `silver_image`
-    is set to its SHA tag and applied; `latest` is refused by validation. DuckDB's extensions
+    `ghcr.io/<owner>/vlc-housing-oracle-silver` under the commit's tag. A new image runs only after
+    `silver_image` is set to its digest and applied; validation refuses every tag, because a tag
+    can be moved. The run's summary on GitHub shows the reference to copy. For a commit already
+    built, `docker buildx imagetools inspect ghcr.io/<owner>/vlc-housing-oracle-silver:<sha>`
+    prints it: take the first `Digest`, the one of the image index. DuckDB's extensions
     (`httpfs`, `aws`, `spatial`) are installed when the image is built, so a run downloads none.
 - **Reference data.** The task's role may read `reference/v1/` of the lake bucket and cannot
     write it; the operator uploads a vintage. Which vintage a run reads is the variable
@@ -780,7 +783,7 @@ daily 05:30 UTC Scheduler ─┘          │
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `lake_bucket` | — | The private bucket holding landing, reference data and Silver. |
-| `silver_image` | — | The image by commit SHA or digest. |
+| `silver_image` | — | The image by digest, `ghcr.io/<owner>/vlc-housing-oracle-silver@sha256:<digest>`. |
 | `census_sections` | `""` | The census-section vintage the task reads, `s3://<lake-bucket>/reference/v1/census_sections/vintage=<date>`; empty passes no `--census-sections`, and the task writes no `listing_location`. |
 | `label_model_id` | — | The Claude API model of the current `label_version`, `claude-haiku-5-5` for `tl3`. |
 | `label_api_key_parameter` | — | The name of the Parameter Store SecureString that holds the Claude API key. |
