@@ -14,6 +14,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 REQUIREMENTS_DEV = REPO_ROOT / "requirements-dev.txt"
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 WORKFLOW = WORKFLOWS / "ci.yml"
+DOCKERFILE = REPO_ROOT / "Dockerfile"
+PYTHON_VERSION = REPO_ROOT / ".python-version"
 
 
 def pinned_ruff_version(text: str) -> str | None:
@@ -93,6 +95,13 @@ class TestToolingPins(unittest.TestCase):
         for workflow, reference in actions:
             with self.subTest(workflow=workflow, reference=reference):
                 self.assertRegex(reference, r"^[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
+
+    def test_the_base_image_is_a_digest_of_the_python_the_project_pins(self) -> None:
+        version = PYTHON_VERSION.read_text(encoding="utf-8").strip()
+        bases = re.findall(r"^FROM\s+(.+?)\s*$", DOCKERFILE.read_text(encoding="utf-8"), re.M)
+
+        self.assertEqual(1, len(bases), "the Dockerfile builds from one base image")
+        self.assertRegex(bases[0], rf"^python:{re.escape(version)}-slim@sha256:[0-9a-f]{{64}}$")
 
 
 class TestIgnoredDirectories(unittest.TestCase):

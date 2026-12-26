@@ -128,7 +128,7 @@ against a SQLite catalog with 2 GB of memory.
 - [x] **1.2 Actions by commit.** RED (same module, as 1.3 and 1.4): every `uses:` in `ci.yml`
     and `image.yml` ends in `@<40 hex>`; all eight fail today. GREEN: the commit each current
     tag points to, with the release as a trailing comment.
-- [ ] **1.3 Base image by digest.** RED: the `FROM` line is `python:<version>-slim@sha256:<64
+- [x] **1.3 Base image by digest.** RED: the `FROM` line is `python:<version>-slim@sha256:<64
     hex>` with the version of `.python-version`; today it has neither. GREEN: `.python-version`
     becomes 3.12.16, the version production runs, and the `FROM` line names the index digest of
     that tag, read from the registry. A developer installs 3.12.16 before pulling this change.
