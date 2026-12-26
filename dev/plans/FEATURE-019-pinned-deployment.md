@@ -1,7 +1,7 @@
 # FEATURE-019 — Pinned deployment: every input by content, every switch a variable
 
 **Status:** 🟡 In progress · **Effort:** M (~6h) · **Priority:** Medium
-**Branch root:** `feature/pinned-deployment` · **Created:** 2026-11-22 · **Updated:** 2026-12-25
+**Branch root:** `feature/pinned-deployment` · **Created:** 2026-11-22 · **Updated:** 2026-12-26
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-019.md`).
 > Implemented by `implementer` from `dev/plans/technical/FEATURE-019-technical-plan.yaml`.
@@ -153,7 +153,7 @@ against a SQLite catalog with 2 GB of memory.
 
 ### Phase 2 — Switches, rehearsal and the first deployment by digest
 
-- [ ] **2.1 Runbook.** RED: `tests/test_deployment_pins.py` asserts that
+- [x] **2.1 Runbook.** RED: `tests/test_deployment_pins.py` asserts that
     `docs/silver-rebuild.md` names no `update-event-source-mapping`, `disable-rule`,
     `enable-rule` or `update-schedule`; the first is there today. GREEN: the backfill and rollback
     sections plan with `-var consumer_enabled=false` to a file and apply that file; every apply in
@@ -241,3 +241,5 @@ image; Dependabot renews the pins; no hashes in the lock.
 - **2026-12-25** — Revised after the review (H1, M1 to M3, L1): the deployment from a commit moved to
     FEATURE-028, because the owner chose to apply from CI; the base image keeps Python 3.12.16;
     Dependabot became task 1.6; the first deployment by digest waits for FEATURE-016 task 4.4.
+- **2026-12-26** — Phase 1 and task 2.1 implemented. Task 2.2, the first deployment by digest, is
+    open.

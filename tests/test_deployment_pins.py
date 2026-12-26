@@ -11,6 +11,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 VARIABLES = REPO_ROOT / "infra" / "silver" / "variables.tf"
 IMAGE_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "image.yml"
+RUNBOOK = REPO_ROOT / "docs" / "silver-rebuild.md"
 
 IMAGE = "ghcr.io/example-owner/vlc-housing-oracle-silver"
 DIGEST = "sha256:" + "0123456789abcdef" * 4
@@ -64,6 +65,21 @@ class TestImageWorkflow(unittest.TestCase):
         self.assertIn("steps.build.outputs.digest", steps[0])
         self.assertIn("GITHUB_SHA", steps[0])
         self.assertIn("        id: build\n", self.workflow)
+
+
+class TestRunbook(unittest.TestCase):
+    def test_no_switch_terraform_manages_is_turned_by_command(self) -> None:
+        # The next apply would turn it back, or a forgotten one would stay unseen in the code.
+        runbook = RUNBOOK.read_text(encoding="utf-8")
+
+        for command in (
+            "update-event-source-mapping",
+            "enable-rule",
+            "disable-rule",
+            "update-schedule",
+        ):
+            with self.subTest(command=command):
+                self.assertNotIn(command, runbook)
 
 
 if __name__ == "__main__":

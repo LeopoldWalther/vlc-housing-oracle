@@ -311,7 +311,7 @@ technical_plan:
     - id: "2.1"
       title: "Runbook: switches, saved plans, rehearsal"
       description: "The backfill and rollback sections turn the consumer off and on through consumer_enabled; every apply is of a saved plan; a section says how to rehearse in the image."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 1.25
       depends_on: ["1.6"]
