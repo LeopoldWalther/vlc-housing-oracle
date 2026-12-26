@@ -40,7 +40,7 @@ technical_plan:
     - id: "1.1"
       title: "handoff/ is ignored"
       description: "The directory can no longer be staged; the leak guard stops reading it."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 0.25
       depends_on: []

@@ -25,7 +25,7 @@ speculative roadmap: add a row only when its top-level plan exists.
 | FEATURE-016 | [Alarms for silence, a run-time limit and run telemetry](FEATURE-016-silence-alarms.md) | 🟡 In progress | `feature/silence-alarms` | M (~10h) | High | architect |
 | FEATURE-017 | [Labeller run safety: a served version, one run at a time, stable answers](FEATURE-017-labeller-run-safety.md) | 🟢 Complete | `feature/labeller-run-safety` | M (~10h) | High | architect |
 | FEATURE-018 | [Feature wordings by digest: the tree no longer quotes the source](FEATURE-018-feature-wording-digests.md) | 🟡 In progress | `feature/feature-wording-digests` | S (~6h) | High | architect |
-| FEATURE-019 | [Pinned deployment: every input by content, every switch a variable](FEATURE-019-pinned-deployment.md) | 🔵 Planned | `feature/pinned-deployment` | M (~6h) | Medium | architect |
+| FEATURE-019 | [Pinned deployment: every input by content, every switch a variable](FEATURE-019-pinned-deployment.md) | 🟡 In progress | `feature/pinned-deployment` | M (~6h) | Medium | architect |
 | FEATURE-020 | [Run manifest, rollback and snapshot expiry](FEATURE-020-run-manifest.md) | 🔵 Planned | `feature/run-manifest` | M (~14h) | High | architect |
 | FEATURE-021 | [Silver follows landing v4, and the contract has one source](FEATURE-021-landing-v4.md) | 🔵 Planned | `feature/landing-v4` | M (~12h) | Medium | architect |
 | FEATURE-022 | [One declaration per Silver table, and `rebuild.py` cut into modules](FEATURE-022-table-registry.md) | 🔵 Planned | `feature/table-registry` | L (~18h) | Medium | architect |
