@@ -3,7 +3,9 @@
 # Code and contracts only. No data, no credential and no account value is ever part of the image;
 # the task gets its catalog and landing location from its definition, and AWS access from its role.
 
-FROM python:3.12-slim
+# The digest of the image index, so every platform resolves to the same build. The version is the
+# one in .python-version; see "Renewing the pins" in docs/silver-rebuild.md.
+FROM python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 # Fail fast and log immediately: a buffered stdout in a scheduled task means the log arrives after
 # the interesting part is over.
