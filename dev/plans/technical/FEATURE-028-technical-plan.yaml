@@ -1,0 +1,263 @@
+# Technical plan for FEATURE-028 — Apply from CI. Emitted by the reviewer with the approval of
+# 2026-12-27. Task statuses here are the source of truth for progress. Phase 2 of the feature plan
+# (roles and workflows) has its own plan in the acquisition repository and no task here.
+
+technical_plan:
+  metadata:
+    for_feature: "FEATURE-028"
+    created_by: "reviewer_agent"
+    created_at: "2026-12-27"
+    version: "1.0"
+    total_tasks: 5
+    estimated_hours: "4"
+    risk_level: "medium"
+    critical_path: ["1.1", "1.2", "1.3", "3.1", "3.2"]
+    feature_plan: "dev/plans/FEATURE-028-apply-from-ci.md"
+    reviewed_plan: "dev/reviews/REVIEW-FEATURE-028.md"
+
+  validation:
+    required_checks:
+      - "python-lint-and-test"
+      - "terraform-validate"
+      - "workflow-consistency"
+    # No coverage threshold is configured.
+    min_coverage: null
+    baseline_commands:
+      - "python -m unittest discover -s tests -t . -v"
+      - "python dev/tools/check_leaks.py"
+      - "python dev/tools/validate_workflow.py"
+      - "ruff check src tests dev && ruff format --check src tests dev"
+      - "terraform -chdir=infra/silver init -backend=false && terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+    final_commands:
+      - "python -m unittest discover -s tests -t . -v"
+      - "python dev/tools/check_leaks.py"
+      - "python dev/tools/validate_workflow.py"
+      - "ruff check src tests dev && ruff format --check src tests dev"
+      - "terraform -chdir=infra/silver init -backend=false && terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+
+  tasks:
+    - id: "1.1"
+      title: "The consumer's policy names the family itself"
+      description: "StartTheSilverTask names the task-definition family through local.name, so a new image no longer defers the policy document."
+      status: "not_started"
+      complexity: "low"
+      estimated_hours: 0.5
+      depends_on: []
+      branch: "feature/apply-from-ci/1.1-policy-family"
+      commit_message: "fix(infra): a new image plans no change of the consumer's policy"
+      acceptance_criteria:
+        - "No aws_iam_policy_document of infra/silver refers to aws_ecs_task_definition"
+        - "The statement's resource ends in task-definition/${local.name}:*, the same value as before because the family is local.name"
+      tdd:
+        red:
+          test_file: "tests/test_infra_silver.py"
+          change: "A test cuts every aws_iam_policy_document block out of infra/silver/*.tf and expects none to contain aws_ecs_task_definition; it fails when it finds no block."
+          command: "python -m unittest tests.test_infra_silver -v"
+          expected_failure: "The consumer's document in queue.tf contains aws_ecs_task_definition.silver.family"
+        green:
+          change: "The one line in queue.tf, with a comment that says why."
+          command: "python -m unittest tests.test_infra_silver -v"
+        refactor:
+          change: "None expected."
+          command: "ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest tests.test_infra_silver -v"
+        - "terraform -chdir=infra/silver init -backend=false && terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+      allowed_files:
+        - "infra/silver/queue.tf"
+        - "tests/test_infra_silver.py"
+      forbidden_files:
+        - "src/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "infra/silver/queue.tf"
+        - "tests/test_infra_silver.py"
+
+    - id: "1.2"
+      title: "source_commit, and a runbook that passes it"
+      description: "A variable without a default, shown in the consumer's description. Every plan command of the runbook passes source_commit and silver_image; the image leaves the tfvars."
+      status: "not_started"
+      complexity: "low"
+      estimated_hours: 1.25
+      depends_on: ["1.1"]
+      branch: "feature/apply-from-ci/1.2-source-commit"
+      commit_message: "feat(infra): the consumer names the commit it was deployed from"
+      acceptance_criteria:
+        - "source_commit has no default; its pattern accepts 40 lower-case hex digits and refuses 7 and 41"
+        - "The consumer's description contains var.source_commit"
+        - "Every terraform plan command of the runbook passes -var source_commit and -var silver_image"
+        - "The runbook requires a clean checkout of main without an ignored override file, says how to read the running image from the task definition, and that silver_image is not kept in the tfvars"
+        - "The backfill's comment says that the consumer changes too when the checkout is not the deployed commit"
+      tdd:
+        red:
+          test_file: "tests/test_deployment_pins.py"
+          change: "Tests for the variable's block and pattern, the description, and the plan commands of the runbook's shell blocks; the last fails when it finds no command."
+          command: "python -m unittest tests.test_deployment_pins -v"
+          expected_failure: "variables.tf declares no source_commit; three plan commands pass neither argument"
+        green:
+          change: "The variable, the attribute, and the runbook's sections Settings, Applying a change, First deployment and A manual backfill in AWS."
+          command: "python -m unittest tests.test_deployment_pins -v"
+        refactor:
+          change: "One helper that reads a variable's pattern, shared with silver_image."
+          command: "ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest tests.test_deployment_pins -v"
+        - "terraform -chdir=infra/silver init -backend=false && terraform -chdir=infra/silver fmt -check && terraform -chdir=infra/silver validate"
+        - "python dev/tools/check_leaks.py"
+      allowed_files:
+        - "infra/silver/variables.tf"
+        - "infra/silver/queue.tf"
+        - "docs/silver-rebuild.md"
+        - "tests/test_deployment_pins.py"
+      forbidden_files:
+        - "src/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "infra/silver/variables.tf"
+        - "infra/silver/queue.tf"
+        - "docs/silver-rebuild.md"
+        - "tests/test_deployment_pins.py"
+
+    - id: "1.3"
+      title: "The check of a plan"
+      description: "dev/tools/check_plan.py reads terraform show -json from a file and refuses every managed change CI may not make."
+      status: "not_started"
+      complexity: "medium"
+      estimated_hours: 1.0
+      depends_on: ["1.2"]
+      branch: "feature/apply-from-ci/1.3-check-plan"
+      commit_message: "feat(tools): refuse a plan that changes more than CI may"
+      acceptance_criteria:
+        - "Accepted: update or replacement (either order) of aws_ecs_task_definition; update in place of aws_lambda_function and aws_lambda_event_source_mapping; no-op of anything; data sources"
+        - "Every other managed change exits 1 and prints one line per resource with address and actions"
+        - "A file that is not JSON or has no format_version and resource_changes exits 2 with a message"
+        - "No value of the plan is printed: a marker in the synthetic before and after appears in no output"
+      tdd:
+        red:
+          test_file: "tests/test_check_plan.py"
+          change: "Synthetic plans: an image change; a changed role policy, queue policy, rule and alarm; a deleted and a replaced function; a no-op; a data source that is read; an invalid file; the marker."
+          command: "python -m unittest tests.test_check_plan -v"
+          expected_failure: "ModuleNotFoundError: dev.tools.check_plan, or the way tests/test_check_leaks.py loads its module"
+        green:
+          change: "One pure function over the parsed plan and a command line, standard library only."
+          command: "python -m unittest tests.test_check_plan -v"
+        refactor:
+          change: "The allowed types and actions are one table."
+          command: "ruff check src tests dev && ruff format --check src tests dev"
+      validation_commands:
+        - "python -m unittest tests.test_check_plan -v"
+        - "python -m unittest discover -s tests -t . -v"
+        - "python dev/tools/check_leaks.py"
+      allowed_files:
+        - "dev/tools/check_plan.py"
+        - "dev/plans/implementations/FEATURE-028-apply-from-ci.md"
+        - "tests/test_check_plan.py"
+      forbidden_files:
+        - "src/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create:
+        - "dev/tools/check_plan.py"
+        - "dev/plans/implementations/FEATURE-028-apply-from-ci.md"
+        - "tests/test_check_plan.py"
+      files_to_modify: []
+
+    - id: "3.1"
+      title: "First deployment from CI (operator)"
+      description: "Needs the owner's approval, at most $0.01. Starts after Phase 2 is complete in the acquisition repository and after one apply from the workstation has brought 1.1 and 1.2 to AWS."
+      status: "not_started"
+      complexity: "medium"
+      estimated_hours: 0.5
+      depends_on: ["1.3"]
+      branch: "feature/apply-from-ci/3.1-first-deployment"
+      commit_message: "docs(plans): FEATURE-028 first deployment from CI"
+      acceptance_criteria:
+        - "The plan run passed the check and its text was read before the apply run was started"
+        - "The function's description names the commit, and the next Silver run ends with exit code 0"
+        - "The note records date and outcome, no account value and no name of the private repository"
+      tdd: null
+      validation_commands:
+        - "python dev/tools/check_leaks.py"
+        - "python dev/tools/validate_workflow.py"
+      allowed_files:
+        - "dev/plans/implementations/FEATURE-028-apply-from-ci.md"
+      forbidden_files:
+        - "src/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Deploy the previous commit and digest, from CI or the workstation"
+      files_to_create: []
+      files_to_modify:
+        - "dev/plans/implementations/FEATURE-028-apply-from-ci.md"
+
+    - id: "3.2"
+      title: "Runbook and architecture page"
+      description: "Applying a change describes the two workflows and what stays on the workstation; the architecture page describes both ways."
+      status: "not_started"
+      complexity: "low"
+      estimated_hours: 0.75
+      depends_on: ["3.1"]
+      branch: "feature/apply-from-ci/3.2-runbook"
+      commit_message: "docs(silver): deployments run from CI"
+      acceptance_criteria:
+        - "The runbook names the three resource types CI changes, the workstation for everything else and for emergencies, and the replacement of the secret when the tfvars change"
+        - "The architecture page no longer says that all infrastructure is applied from a workstation"
+        - "Neither names the private repository"
+      tdd: null
+      validation_commands:
+        - "python -m unittest tests.test_deployment_pins -v"
+        - "python dev/tools/check_leaks.py"
+        - "python dev/tools/validate_workflow.py"
+      allowed_files:
+        - "docs/silver-rebuild.md"
+        - "docs/architecture.html"
+        - "dev/plans/implementations/FEATURE-028-apply-from-ci.md"
+      forbidden_files:
+        - "src/**"
+        - "contracts/**"
+      can_run_parallel_with: []
+      reversible: true
+      rollback: "Revert the commit"
+      files_to_create: []
+      files_to_modify:
+        - "docs/silver-rebuild.md"
+        - "docs/architecture.html"
+        - "dev/plans/implementations/FEATURE-028-apply-from-ci.md"
+
+  git_workflow:
+    base_branch: "main"
+    integration_branch: "feature/apply-from-ci/integration"
+    task_branch_strategy: |
+      Create the integration branch from main and commit the plan, the review, the registry and this
+      file there first, in one docs commit. Tasks 1.1 to 1.3 each start from the integration branch
+      after the predecessor is merged into it. Tasks 3.1 and 3.2 start from main later, after Phase 2,
+      with one small pull request.
+    integration_strategy: |
+      Merge each verified task branch into the integration branch with --no-ff in the order 1.1, 1.2,
+      1.3, never rewriting history, and run validation.final_commands there. The pull request goes
+      from the integration branch to main after task 1.3.
+    commit_strategy: "One focused commit per task, using the task's commit_message"
+    commit_message_format: "<type>(<scope>): <description>"
+    allowed_commit_types: ["feat", "fix", "test", "docs", "chore"]
+    push_policy: "Never push or open a PR without explicit user approval; the owner's hours for GitHub-visible activity apply"
+    final_pr_title: "feat(infra): a deployment names its commit, and a check of what CI may change"
+    final_pr_description: |
+      Implements Phase 1 of FEATURE-028: a new image plans no IAM change, the consumer names the commit
+      it was deployed from, and dev/tools/check_plan.py refuses a plan that changes more than CI may.
+      See dev/reviews/REVIEW-FEATURE-028.md (approved).
+
+  notes:
+    - "Task tracking in this file, the feature plan and the registry row belongs to every task and is allowed beside its allowed_files."
+    - "From the merge of task 1.2 every plan needs both arguments. The pending applies of FEATURE-012, FEATURE-018 and FEATURE-019 then follow the changed runbook."
+    - "Tests use synthetic plans, digests and commits; none calls Terraform or AWS."
