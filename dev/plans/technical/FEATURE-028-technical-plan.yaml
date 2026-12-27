@@ -129,7 +129,7 @@ technical_plan:
     - id: "1.3"
       title: "The check of a plan"
       description: "dev/tools/check_plan.py reads terraform show -json from a file and refuses every managed change CI may not make."
-      status: "not_started"
+      status: "done"
       complexity: "medium"
       estimated_hours: 1.0
       depends_on: ["1.2"]

@@ -119,7 +119,7 @@ role that applies cannot write IAM.
     GREEN: the variable, the attribute, and the runbook: both arguments, a clean checkout of
     `main` without a `*override.tf` file (git ignores them, Terraform loads them), how to read the
     running image, and that `silver_image` leaves the tfvars. `terraform validate` passes.
-- [ ] **1.3 The check.** RED: `tests/test_check_plan.py` with synthetic plan JSON: an image change
+- [x] **1.3 The check.** RED: `tests/test_check_plan.py` with synthetic plan JSON: an image change
     exits 0; a changed role policy, queue policy, rule or alarm exits 1 and is named; so does a deleted
     or replaced function; a resource without a change and a data source that is read pass; a file
     that is not a plan exits 2; no value of the plan is printed. The module does not exist today.
