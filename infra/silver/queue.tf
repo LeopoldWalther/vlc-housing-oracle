@@ -174,6 +174,7 @@ resource "aws_iam_role_policy" "consumer" {
 
 resource "aws_lambda_function" "consumer" {
   function_name    = "${local.name}-consumer"
+  description      = "Starts Silver's tasks from the queue. Applied from commit ${var.source_commit}."
   role             = aws_iam_role.consumer.arn
   runtime          = "python3.12"
   architectures    = ["arm64"]

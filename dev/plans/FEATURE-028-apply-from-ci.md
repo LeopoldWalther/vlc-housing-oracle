@@ -112,7 +112,7 @@ role that applies cannot write IAM.
     that no `aws_iam_policy_document` of `infra/silver` refers to `aws_ecs_task_definition`; the
     consumer's does. GREEN: `local.name`, as `labels.tf` does for the labeller. The rendered policy
     is the same.
-- [ ] **1.2 `source_commit`, and a runbook that passes it.** RED: `tests/test_deployment_pins.py`
+- [x] **1.2 `source_commit`, and a runbook that passes it.** RED: `tests/test_deployment_pins.py`
     asserts that `variables.tf` declares it without a default, that its pattern accepts 40 hex
     digits and refuses a short one, that the consumer's `description` contains it, and that every
     `terraform … plan` of the runbook passes `source_commit` and `silver_image`; none does today.

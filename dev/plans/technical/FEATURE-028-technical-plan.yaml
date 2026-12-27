@@ -80,7 +80,7 @@ technical_plan:
     - id: "1.2"
       title: "source_commit, and a runbook that passes it"
       description: "A variable without a default, shown in the consumer's description. Every plan command of the runbook passes source_commit and silver_image; the image leaves the tfvars."
-      status: "not_started"
+      status: "done"
       complexity: "low"
       estimated_hours: 1.25
       depends_on: ["1.1"]

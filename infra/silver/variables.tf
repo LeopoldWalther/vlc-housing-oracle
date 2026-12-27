@@ -26,12 +26,22 @@ variable "region" {
 }
 
 variable "silver_image" {
-  description = "The Silver image to run, pinned by content: ghcr.io/<owner>/vlc-housing-oracle-silver@sha256:<digest>, copied from the summary of the image workflow's run. A new image runs only after it is set here and applied."
+  description = "The Silver image to run, pinned by content: ghcr.io/<owner>/vlc-housing-oracle-silver@sha256:<digest>, copied from the summary of the image workflow's run. An argument of every plan, never in the tfvars, where an old value would roll the image back."
   type        = string
 
   validation {
     condition     = can(regex("^ghcr\\.io/[a-z0-9._-]+/vlc-housing-oracle-silver@sha256:[0-9a-f]{64}$", var.silver_image))
     error_message = "silver_image must name the Silver image by digest (...-silver@sha256:<64 hex digits>), never by a tag, which can be moved."
+  }
+}
+
+variable "source_commit" {
+  description = "The commit of main this configuration and the consumer's code are applied from; the consumer's description shows it. An argument of every plan, never in the tfvars."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9a-f]{40}$", var.source_commit))
+    error_message = "source_commit must be a full commit id, 40 lower-case hex digits: git rev-parse HEAD."
   }
 }
 
