@@ -83,10 +83,12 @@ resource "aws_iam_role" "consumer" {
 }
 
 data "aws_iam_policy_document" "consumer" {
+  # The family is named through local.name, not read from the task definition: a new image replaces
+  # that resource, and Terraform would plan an update of this policy with it.
   statement {
     sid       = "StartTheSilverTask"
     actions   = ["ecs:RunTask"]
-    resources = ["arn:${local.partition}:ecs:${var.region}:${local.account_id}:task-definition/${aws_ecs_task_definition.silver.family}:*"]
+    resources = ["arn:${local.partition}:ecs:${var.region}:${local.account_id}:task-definition/${local.name}:*"]
     condition {
       test     = "ArnEquals"
       variable = "ecs:cluster"

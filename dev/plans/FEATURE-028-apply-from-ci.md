@@ -1,6 +1,6 @@
 # FEATURE-028 — Apply from CI: a stored plan of one commit, applied by a second click
 
-**Status:** 🔵 Planned · **Effort:** M (~10h) · **Priority:** Medium
+**Status:** 🟡 In progress · **Effort:** M (~10h) · **Priority:** Medium
 **Branch root:** `feature/apply-from-ci` · **Created:** 2026-12-25 · **Updated:** 2026-12-27
 
 > Authored by `architect`. Reviewed by `reviewer` (see `dev/reviews/REVIEW-FEATURE-028.md`).
@@ -108,7 +108,7 @@ role that applies cannot write IAM.
 
 ### Phase 1 — This repository
 
-- [ ] **1.1 The consumer's policy names the family itself.** RED: `tests/test_infra_silver.py` asserts
+- [x] **1.1 The consumer's policy names the family itself.** RED: `tests/test_infra_silver.py` asserts
     that no `aws_iam_policy_document` of `infra/silver` refers to `aws_ecs_task_definition`; the
     consumer's does. GREEN: `local.name`, as `labels.tf` does for the labeller. The rendered policy
     is the same.
