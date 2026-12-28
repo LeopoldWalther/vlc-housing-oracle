@@ -769,8 +769,8 @@ daily 05:30 UTC Scheduler ─┘          │
     labeller's, so the platform budget counts the tasks.
 - **Image.** GitHub Actions builds the image on every push to `main` and publishes
     `ghcr.io/<owner>/vlc-housing-oracle-silver` under the commit's tag. A new image runs only after
-    `silver_image` is set to its digest and [applied](#applying-a-change); validation refuses every tag, because a tag
-    can be moved. The run's summary on GitHub shows the reference to copy. For a commit already
+    a plan with its digest as `silver_image` is [applied](#applying-a-change); validation refuses
+    every tag, because a tag can be moved. The run's summary on GitHub shows the reference to copy. For a commit already
     built, `docker buildx imagetools inspect ghcr.io/<owner>/vlc-housing-oracle-silver:<sha>`
     prints it: take the first `Digest`, the one of the image index. DuckDB's extensions
     (`httpfs`, `aws`, `spatial`) are installed when the image is built, so a run downloads none.
@@ -783,7 +783,8 @@ daily 05:30 UTC Scheduler ─┘          │
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `lake_bucket` | — | The private bucket holding landing, reference data and Silver. |
-| `silver_image` | — | The image by digest, `ghcr.io/<owner>/vlc-housing-oracle-silver@sha256:<digest>`. |
+| `silver_image` | — | The image by digest, `ghcr.io/<owner>/vlc-housing-oracle-silver@sha256:<digest>`. An argument of every plan, not in the tfvars. |
+| `source_commit` | — | The commit of `main` the plan is made from, 40 hex digits; the consumer's description shows it. An argument of every plan, not in the tfvars. |
 | `census_sections` | `""` | The census-section vintage the task reads, `s3://<lake-bucket>/reference/v1/census_sections/vintage=<date>`; empty passes no `--census-sections`, and the task writes no `listing_location`. |
 | `label_model_id` | — | The Claude API model of the current `label_version`, `claude-haiku-5-5` for `tl3`. |
 | `label_api_key_parameter` | — | The name of the Parameter Store SecureString that holds the Claude API key. |
@@ -818,18 +819,31 @@ docker run --rm --platform linux/arm64 -v "$PWD/requirements.txt:/requirements.t
 
 ### Applying a change
 
-Every change of a setting or of the image is a saved plan that is read and then applied:
+Every change of a setting or of the image is a saved plan that is read and then applied. It is made
+from a clean checkout of `main`, because the apply uploads the consumer's code as it lies there:
 
 ```bash
-cd infra/silver
-terraform plan -out=tfplan
-terraform show tfplan        # read it: only what the change needs
-terraform apply tfplan
+git switch main && git pull --ff-only
+git status --short                       # prints nothing
+ls infra/silver | grep override          # prints nothing: git ignores such files, Terraform loads them
+
+COMMIT=$(git rev-parse HEAD)
+# the image that runs now; for a new one, the reference from the summary of the image's build
+IMAGE=$(aws ecs describe-task-definition --task-definition vlc-housing-silver \
+    --query 'taskDefinition.containerDefinitions[0].image' --output text)
+
+terraform -chdir=infra/silver plan -var source_commit="$COMMIT" -var silver_image="$IMAGE" -out=tfplan
+terraform -chdir=infra/silver show tfplan        # read it: only what the change needs
+terraform -chdir=infra/silver apply tfplan
 ```
 
+Commit and image have no default and no place in the tfvars: an old value there would roll the
+image back with the next unrelated change. Every plan from another commit than the deployed one
+also changes the consumer, at least its description.
+
 Terraform applies exactly the plan that was read and refuses it when the state has changed since.
-A new image changes two task definitions and the consumer's environment. The plan file holds
-account values: git ignores it, and it is deleted after the apply.
+A new image changes two task definitions and the consumer, and no IAM. The plan file holds account
+values: git ignores it, and it is deleted after the apply.
 
 No switch Terraform manages is turned by an AWS command: the next apply would turn it back. A
 switch that is off for an hour is an argument of the plan, `-var consumer_enabled=false`, not an
@@ -894,11 +908,12 @@ Fargate: compare it with the last backfill's. Delete the directory afterwards; i
 [Rehearse it](#rehearsing-in-the-image) first. Then turn the consumer off, so no queued run starts
 while the backfill rewrites the tables (a running backfill would be adopted, but a queued run
 arriving between two of its commits must not start beside it). Nothing else is applied until the
-backfill has ended:
+backfill has ended. Set `COMMIT` and `IMAGE` as in [Applying a change](#applying-a-change):
 
 ```bash
-terraform -chdir=infra/silver plan -var consumer_enabled=false -out=tfplan
-terraform -chdir=infra/silver show tfplan    # the event source mapping only
+terraform -chdir=infra/silver plan -var source_commit="$COMMIT" -var silver_image="$IMAGE" \
+    -var consumer_enabled=false -out=tfplan
+terraform -chdir=infra/silver show tfplan    # the event source mapping, and the consumer from a newer commit
 terraform -chdir=infra/silver apply tfplan
 
 N=vlc-housing-silver
@@ -911,8 +926,8 @@ aws ecs run-task --cluster $N --task-definition $N --launch-type FARGATE \
     --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SG],assignPublicIp=ENABLED}" \
     --overrides '{"containerOverrides":[{"name":"silver","command":["--landing","s3://<lake-bucket>/landing/v3","--catalog","silver","--mode","backfill","--metrics","--census-sections","s3://<lake-bucket>/reference/v1/census_sections/vintage=<date>","--text-labels","s3://<lake-bucket>/enrichment/v1/text_label"]}]}'
 
-# when the task stopped with exit code 0, plan without the argument: the consumer is on again
-terraform -chdir=infra/silver plan -out=tfplan
+# when the task stopped with exit code 0, plan without the switch: the consumer is on again
+terraform -chdir=infra/silver plan -var source_commit="$COMMIT" -var silver_image="$IMAGE" -out=tfplan
 terraform -chdir=infra/silver show tfplan
 terraform -chdir=infra/silver apply tfplan
 ```
@@ -931,7 +946,7 @@ hours, the heartbeat once Silver has not caught up for two days. Turn the consum
 backfill ends and both clear with the next run.
 
 **A new rule or redaction version.** Rehearse the image that carries it, set
-`silver_image` to its digest and run the backfill above: its first plan then deploys the image and
+`IMAGE` to its digest and run the backfill above: its first plan then deploys the image and
 turns the consumer off in one apply. With the consumer on, incremental starts before the backfill
 are refused with exit code 3, write nothing and mail once each. Finish a started backfill under
 the same image: one that stopped before its ingest log leaves the old versions in the log, so

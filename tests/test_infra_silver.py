@@ -210,6 +210,28 @@ class TestTaskTags(unittest.TestCase):
         self.assertRegex(policy, self.TAG_ON_CREATE)
 
 
+class TestPoliciesAndNewImages(unittest.TestCase):
+    """A new image replaces the task definitions; no policy may wait for the outcome."""
+
+    def test_no_policy_document_reads_a_task_definition(self) -> None:
+        # Terraform defers a document that does, and then plans an update of its policy with every
+        # new image. A deployment from CI may change no IAM and would be refused (FEATURE-028).
+        documents = [
+            (path.name, header)
+            for path in sorted(INFRA.glob("*.tf"))
+            for header in re.findall(
+                r'^(data "aws_iam_policy_document" "\w+") \{',
+                path.read_text(encoding="utf-8"),
+                re.MULTILINE,
+            )
+        ]
+
+        self.assertTrue(documents, "infra/silver has policy documents")
+        for file_name, header in documents:
+            with self.subTest(file=file_name, header=header):
+                self.assertNotIn("aws_ecs_task_definition", block(file_name, header))
+
+
 class TestLabellerStart(unittest.TestCase):
     """The consumer starts the labeller after a successful Silver run; no event rule does."""
 

@@ -32,7 +32,7 @@ speculative roadmap: add a row only when its top-level plan exists.
 | FEATURE-023 | [A way past a refused commit, and a writer lease](FEATURE-023-refused-commit-quarantine.md) | 🔵 Planned | `feature/refused-commit-quarantine` | L (~16h) | Medium | architect |
 | FEATURE-024 | [Redaction r3, a residue count per run and the privacy record](FEATURE-024-redaction-r3.md) | 🔵 Planned | `feature/redaction-r3` | L (~14h) | Medium | architect |
 | FEATURE-025 | [One AWS tag convention, and the budget leaves the Silver stack](FEATURE-025-tag-convention.md) | 🟢 Complete | `feature/tag-convention` | S (~3h) | Medium | architect |
-| FEATURE-028 | [Apply from CI: a stored plan of one commit, applied by a second click](FEATURE-028-apply-from-ci.md) | 🔵 Planned | `feature/apply-from-ci` | M (~10h) | Medium | architect |
+| FEATURE-028 | [Apply from CI: a stored plan of one commit, applied by a second click](FEATURE-028-apply-from-ci.md) | 🟡 In progress | `feature/apply-from-ci` | M (~10h) | Medium | architect |
 
 **Status legend:** 🔵 Planned · 🟡 In progress · 🟢 Complete · 🔴 Blocked · ⚪ Superseded
 
