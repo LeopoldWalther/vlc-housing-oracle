@@ -232,6 +232,17 @@ class TestPoliciesAndNewImages(unittest.TestCase):
                 self.assertNotIn("aws_ecs_task_definition", block(file_name, header))
 
 
+class TestOldRevisionsStay(unittest.TestCase):
+    """CI replaces task definitions; the right to deregister one covers every family (FEATURE-028)."""
+
+    def test_replacing_a_task_definition_deregisters_nothing(self) -> None:
+        for file_name, name in (("ecs.tf", "silver"), ("labels.tf", "labeller")):
+            with self.subTest(name):
+                definition = block(file_name, f'resource "aws_ecs_task_definition" "{name}"')
+
+                self.assertEqual("true", setting(definition, "skip_destroy"))
+
+
 class TestLabellerStart(unittest.TestCase):
     """The consumer starts the labeller after a successful Silver run; no event rule does."""
 

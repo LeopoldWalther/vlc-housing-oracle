@@ -176,6 +176,9 @@ resource "aws_ecs_task_definition" "silver" {
   memory                   = 2048
   execution_role_arn       = aws_iam_role.execution.arn
   task_role_arn            = aws_iam_role.task.arn
+  # A replaced revision stays registered. The right to deregister one cannot be limited to a family,
+  # so the role that applies from CI does not have it (FEATURE-028).
+  skip_destroy = true
 
   runtime_platform {
     cpu_architecture        = "ARM64"

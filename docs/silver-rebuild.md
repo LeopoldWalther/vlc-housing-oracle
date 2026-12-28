@@ -842,7 +842,8 @@ image back with the next unrelated change. Every plan from another commit than t
 also changes the consumer, at least its description.
 
 Terraform applies exactly the plan that was read and refuses it when the state has changed since.
-A new image changes two task definitions and the consumer, and no IAM. The plan file holds account
+A new image changes two task definitions and the consumer, and no IAM. The replaced revisions stay
+registered: they cost nothing, and only the consumer decides which one runs. The plan file holds account
 values: git ignores it, and it is deleted after the apply.
 
 No switch Terraform manages is turned by an AWS command: the next apply would turn it back. A

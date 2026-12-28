@@ -3,7 +3,7 @@
 **Plan:** [FEATURE-028](../FEATURE-028-apply-from-ci.md) ·
 **Technical plan:** [YAML](../technical/FEATURE-028-technical-plan.yaml)
 
-## This repository (tasks 1.1 to 1.3)
+## This repository (tasks 1.1 to 1.4)
 
 `dev/tools/check_plan.py` was run on 2026-12-27 on three plans of this branch against the live state,
 read-only and without a lock; nothing was applied and the plan files were deleted.
@@ -23,4 +23,5 @@ None of them plans a change of IAM; before task 1.1 each planned the consumer's 
 ## Open
 
 Phase 2, the roles and workflows, needs its own plan in the acquisition repository. Tasks 3.1 and
-3.2 follow it, after one apply from the workstation that brings tasks 1.1 and 1.2 to AWS.
+3.2 follow it, after one apply from the workstation that brings tasks 1.1, 1.2 and 1.4 to AWS. Only a definition already applied with `skip_destroy` is kept when CI
+replaces it.
