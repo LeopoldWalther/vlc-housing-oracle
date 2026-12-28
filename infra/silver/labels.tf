@@ -115,6 +115,8 @@ resource "aws_ecs_task_definition" "labeller" {
   memory                   = 1024
   execution_role_arn       = aws_iam_role.labeller_execution.arn
   task_role_arn            = aws_iam_role.labeller_task.arn
+  # A replaced revision stays registered, as Silver's does (ecs.tf).
+  skip_destroy = true
 
   runtime_platform {
     cpu_architecture        = "ARM64"

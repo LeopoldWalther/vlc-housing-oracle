@@ -124,6 +124,11 @@ role that applies cannot write IAM.
     or replaced function; a resource without a change and a data source that is read pass; a file
     that is not a plan exits 2; no value of the plan is printed. The module does not exist today.
     GREEN: the function and its command line.
+- [x] **1.4 Old revisions stay registered.** RED: `tests/test_infra_silver.py` asserts
+    `skip_destroy = true` on both task definitions; neither has it. GREEN: both. AWS cannot limit
+    `ecs:DeregisterTaskDefinition` to a family, so the applier gets no such right. The setting has to
+    be applied from the workstation before the first apply from CI: Terraform deletes by the
+    state's value.
 
 ### Phase 2 — The acquisition repository (its own plan and review)
 
@@ -140,7 +145,7 @@ role that applies cannot write IAM.
 ### Phase 3 — First use
 
 - [ ] **3.1 First deployment (needs the owner's approval, at most $0.01).** It follows one apply
-    from the workstation that brings 1.1 and 1.2 to AWS. Validation: the function's description
+    from the workstation that brings 1.1, 1.2 and 1.4 to AWS. Validation: the function's description
     names the commit, and the next Silver run ends with exit code 0.
 - [ ] **3.2 Runbook and architecture page.** "Applying a change" names the two workflows for the three
     types, the workstation for everything else and for emergencies, and how the secret follows the
@@ -218,3 +223,5 @@ mapping only; the two starters, alarms and everything else stay on the workstati
 - **2026-12-27** — Revised after the review: the consumer's policy (H1), the zip in the artifact (M1),
     three allowed types (M2, the owner's decision), image and commit as arguments (M3), the runbook
     in task 1.2 (M4).
+- **2026-12-28** — Phase 1 merged. The review of Phase 2's own plan added task 1.4, and the plan workflow
+    looks the digest up under the commit's image tag instead of taking it as an input.
